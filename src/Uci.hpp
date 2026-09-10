@@ -9,7 +9,6 @@
 #include "search.hpp"
 #include "SearchLimits.hpp"
 #include "Thread.hpp"
-#include "Tt.hpp"
 
 class UciPosition : public PositionMoves {
     Color colorToMove_{White}; //root position side to move color
@@ -149,7 +148,6 @@ public:
     void move(ostream&, Move, Ply = {}) const;
     void fen(ostream&, const Position&, Ply = {}) const;
 };
-
-extern Uci The_uci;
+extern Uci the_uci;
 
 #endif
