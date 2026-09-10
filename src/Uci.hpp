@@ -169,7 +169,6 @@ public:
     void move(ostream&, Move, Ply = {}) const;
     void fen(ostream&, const Position&, Ply = {}) const;
 };
-
-extern Uci The_uci;
+extern Uci the_uci;
 
 #endif
