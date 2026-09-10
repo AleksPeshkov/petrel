@@ -497,7 +497,7 @@ public:
     ~Output () { flush(flush_); }
     auto view() const { return ob.view(); }
     void clear() { ob.str({}); ob.clear(); }
-    void flush(bool _flush = true) { The_uci.output(ob.view(), _flush); clear(); }
+    void flush(bool _flush = true) { the_uci.output(ob.view(), _flush); clear(); }
 
     operator std::ostringstream& () const { return ob; }
     template <typename T> Output& operator<<(T&& val) { ob << std::forward<T>(val); return *this; }
@@ -793,7 +793,7 @@ Uci::Uci(ostream& os) :
 }
 
 void Uci::newGame() {
-    The_transpositionTable.newGame();
+    the_tt.newGame();
     contMoves = {};
     checkMoves = {};
     go_.isNewGame = true;
@@ -806,7 +806,7 @@ void Uci::newSearch() {
 
     lastInfoTime_ = lastNpsTime_ = limits.newSearch();
     lastInfoNodes_ = lastNpsNodes_ = 0;
-    The_transpositionTable.newSearch();
+    the_tt.newSearch();
     rootBestMoves = {};
 }
 
@@ -916,11 +916,11 @@ void Uci::error(std::string_view prefix, std::string_view suffix) const {
 void Node::assert_fail(const char* assertion, const char* file, unsigned int line, const char* function) const {
     Output ob;
     ob << assertion
-        << "\nposition fen "; The_uci.fen(ob, *this, this->ply);
+        << "\nposition fen "; the_uci.fen(ob, *this, this->ply);
     ob << " (ply=" << ply << ", depth=" << depth
         << ", score=" << score << ", alpha=" << alpha << ", beta=" << beta << ")\n";
     ob << "current line: ";
-    for (Ply p{0}; p <= this->ply; ++p) { The_uci.move(ob, this->ancestor(this->ply - p).currentMove, p); }
+    for (Ply p{0}; p <= this->ply; ++p) { the_uci.move(ob, this->ancestor(this->ply - p).currentMove, p); }
 
     std::string message{ ob.view() };
     ob.clear();
@@ -971,9 +971,9 @@ void Uci::uciok() const {
     Output ob;
     ob << "id name " << io::app_version;
     ob << "\nid author Aleks Peshkov";
-    ob << "\noption name Hash type spin min " << ::mebi(The_transpositionTable.minSize())
-        << " max " << ::mebi(The_transpositionTable.maxSize())
-        << " default " << ::mebi(The_transpositionTable.size());
+    ob << "\noption name Hash type spin min " << ::mebi(the_tt.minSize())
+        << " max " << ::mebi(the_tt.maxSize())
+        << " default " << ::mebi(the_tt.size());
     ob << "\noption name Move Overhead type spin min " << UciLimits::MoveOverheadDefault << " max 10000 default " << go_.moveOverhead;
     ob << "\noption name Ponder type check default " << (go_.canPonder ? "true" : "false");
     ob << "\noption name UCI_Chess960 type check default " << (chessVariant().is(Chess960) ? "true" : "false");
@@ -1117,7 +1117,7 @@ void Uci::setHash() {
         }
     }
 
-    The_transpositionTable.setSize(quantity);
+    the_tt.setSize(quantity);
     newGame();
 }
 
@@ -1169,7 +1169,7 @@ void Uci::setPositionMoves() {
 
     do {
         auto z = position_.z();
-        auto [ttEntry, p, ttHit] = TtEntry::probe(The_transpositionTable.addr<TtEntry>(z), z);
+        auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(z), z);
         if (!ttHit) { break; }
 
         auto ttMove = ttEntry.ttMove(z);
@@ -1207,7 +1207,7 @@ void Uci::savePv() {
         auto eval = pos.inCheck() ? Eval{} : pos.evaluate();
 
         TtEntry ttEntry{ pos.z(), eval, score.tt(ply), ExactBound, depth, move.ttMove() };
-        ttEntry.write( The_transpositionTable.addr<TtEntry>(pos.z()) );
+        ttEntry.write( the_tt.addr<TtEntry>(pos.z()) );
 
         pos.makeMove(move.from(), move.to());
         score = -score;
@@ -1499,9 +1499,9 @@ void Uci::bench(std::string_view goLimits) {
 
             benchTime += ::elapsedSince(searchStart);
             benchNodes += limits.getNodes();
-            ttHits += The_transpositionTable.hits;
-            ttReads += The_transpositionTable.reads;
-            ttWrites += The_transpositionTable.writes;
+            ttHits += the_tt.hits;
+            ttReads += the_tt.reads;
+            ttWrites += the_tt.writes;
         }
 
         info_bestmove();

@@ -60,7 +60,7 @@ int main(int argc, const char* argv[]) {
         std::string_view path{argv[0]};
         auto pos = path.find_last_of("/\\");
         appName = (pos == std::string_view::npos) ? path : path.substr(pos + 1);
-        if (!appName.empty()) { The_uci.setAppName(appName); }
+        if (!appName.empty()) { the_uci.setAppName(appName); }
     }
 
     std::string initFileName;
@@ -125,14 +125,14 @@ int main(int argc, const char* argv[]) {
             return EXIT_FAILURE;
         }
 
-        The_uci.processInput(initFile);
+        the_uci.processInput(initFile);
     }
 
     if (runBench) {
-        The_uci.bench(benchLimits);
+        the_uci.bench(benchLimits);
         return EXIT_SUCCESS;
     }
 
-    The_uci.processInput(std::cin);
+    the_uci.processInput(std::cin);
     return EXIT_SUCCESS;
 }
