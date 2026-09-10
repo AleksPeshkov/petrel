@@ -34,9 +34,9 @@ public:
 struct UciLimits {
     static constexpr TimeInterval MoveOverheadDefault{1500us};
 
-    array<TimeInterval, Color> time{ 0ms, 0ms }; // go wtime|btime
-    array<TimeInterval, Color> inc{ 0ms, 0ms }; // go winc|binc
-    TimeInterval movetime{0ms}; // go movetime
+    array<TimeInterval, Color> time{}; // go wtime|btime
+    array<TimeInterval, Color> inc{}; // go winc|binc
+    TimeInterval movetime{}; // go movetime
     TimeInterval moveOverhead{MoveOverheadDefault}; // option Move Overhead
 
     node_count_t nodes{NodeLimitNone}; // go nodes

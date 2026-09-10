@@ -30,7 +30,8 @@ class SearchLimits {
     static constexpr TimeInterval UnlimitedTime{TimeInterval::max()};
     static constexpr int LookAheadMoves{16}; // number of moves to allocate time for
     static constexpr node_count_t QuotaLimit{1000}; // default quotaLimit_ value
-    static constexpr node_count_t QuotaLimitSmall{100}; // quotaLimit_ value for remaining time < 1ms
+    static constexpr node_count_t QuotaLimitSmall{100}; // quotaLimit_ value for QuotaSmallTime
+    static constexpr TimeInterval QuotaSmallTime{1ms}; // time interval value for QuotaLimitSmall
 
     node_count_t nodes_{0}; // (0 <= nodes_ && nodes_ <= nodesLimit_)
     node_count_t nodesLimit_{NodeLimitNone}; // `go nodes` limit
