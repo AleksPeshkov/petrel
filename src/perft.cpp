@@ -212,7 +212,7 @@ void TtPerft::set(Z z, Ply d, node_count_t n) {
     if (u.u.b[0].isAgeMatch(hashAge) && d < b0d && n <= std::numeric_limits<u32_t>::max() && +d <= 0xf) {
         //deep slots are occupied, update only short slot if possible
 
-        if (d == 0_ply) {
+        if (d.isNone()) {
             u.u.d[0].set(z, d, n);
             origin->m.set(0, u.m[0]);
             return;
