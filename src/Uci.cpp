@@ -1192,8 +1192,8 @@ void Uci::savePv() {
 
         pos.makeMove(move.from(), move.to());
         score = -score;
-        depth = depth - 1_ply;
-        ply = ply + 1_ply;
+        depth -= 1_ply;
+        ply += 1_ply;
     }
 }
 
@@ -1254,7 +1254,7 @@ void UciLimits::readGo(istream& is) {
     movetime = {0ms};
     nodes = NodeCountMax;
     movestogo = 0;
-    depth = MaxPly;
+    depth = Ply::last();
     ponder = false;
     infinite = false;
 
