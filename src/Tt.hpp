@@ -174,7 +174,7 @@ public:
     constexpr TtEntry () : v_{0} {}
 
     constexpr TtEntry (Z z,
-        Score _eval,
+        Eval _eval,
         Score _score,
         Bound _bound,
         Ply _draft,
@@ -194,13 +194,14 @@ public:
         assert (draft() == _draft);
         assert (The_transpositionTable.isSameAge(age()));
         assert (ttMove(z) == _ttMove);
+        assert (*eval() == *_eval);
     }
 
     constexpr bool isNone() const { return v_ == 0; }
     constexpr bool isAny() const { return !isNone(); }
     constexpr bool operator == (Z z) const { return (v_ & ZMask) == (z & ZMask); }
 
-    constexpr Score eval() const { return Score::unpack(v_, ShiftEval); }
+    constexpr Eval eval() const { return Eval::unpack(v_, ShiftEval); }
     constexpr Score score() const { return Score::unpack(v_, ShiftScore); }
     constexpr Bound bound() const { return Bound::unpack(v_, ShiftBound); }
     constexpr TtAge age() const { return TtAge::unpack(v_, ShiftAge); }
