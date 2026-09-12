@@ -143,14 +143,14 @@ public:
 private:
     array<Move, Index> pv_;
 
-    Ply depth_{0}; // latest PV iteration depth
-    Score score_{}; // latest PV score
+    Ply depth_; // latest PV iteration depth
+    Score score_; // latest PV score
 
 public:
     constexpr PrincipalVariation () {
         pv_[Index{0}] = {};
         pv_[Index{1}] = {};
-        depth_ = 0_ply;
+        depth_ = {};
         score_ = {};
     }
 
@@ -198,7 +198,7 @@ public:
     void set(Ply depth) { depth_ = depth; }
 
     const auto* moves() const { return &pv_[Index{0}]; }
-    auto move(Ply ply) const { return pv_[Index{+ply}]; }
+    auto move(Ply ply = {}) const { return pv_[Index{+ply}]; }
     auto depth() const { return depth_; }
     auto score() const { return score_; }
 };
@@ -240,19 +240,19 @@ class CACHE_ALIGN RepSide {
 
     struct HisIndex : Index<HisIndex, 50> { using Index::Index; };
     array<_t, HisIndex> his; // game history with duplicates removed to avoid redundant checks for 2-fold repetition
-    ZHash hisZHash_{};
-    int hisCount_ = 0; // number of history without duplicates ((only for unit tests)
+    ZHash hisZHash_;
+    int hisCount_{0}; // number of history without duplicates ((only for unit tests)
 
     struct DupIndex : Index<DupIndex, 25> { using Index::Index; };
     array<_t, DupIndex> dup; // only duplicate positions for true 3-fold repetition detection
-    ZHash dupZHash_{};
-    int dupCount_ = 0; // number of duplicants (only for unit tests)
+    ZHash dupZHash_;
+    int dupCount_{0}; // number of duplicants (only for unit tests)
 
     using RingIndex = ::RingIndex<50>; // 50 because of 50-move draw rule
     static constexpr RingIndex Last{RingIndex::last()};
     array<_t, RingIndex> ring; // ring buffer of all game history positions of the same side to move
-    ZHash ringZHash_{};
-    int ringCount_ = 0; // number of all game history positions (max 50)
+    ZHash ringZHash_;
+    int ringCount_{0}; // number of all game history positions (max 50)
     RingIndex last_{Last}; // last added position index
 
 public:
@@ -284,8 +284,8 @@ public:
         int hisFound = 0;
         int dupFound = 0;
         {
-            ZHash hisZHash{};
-            ZHash dupZHash{};
+            ZHash hisZHash;
+            ZHash dupZHash;
             for (int i = 0; i < ringCount_; ++i) {
                 Z z = ring[last_ - i].z;
 
@@ -332,7 +332,7 @@ public:
         }
 
         // rehash in opposite direction
-        ZHash hisZHash{};
+        ZHash hisZHash;
         for (int h = hisFound-1; h >= 0; --h) {
             his[HisIndex{h}].zHash = hisZHash;
             hisZHash = ZHash{hisZHash, his[HisIndex{h}].z};
@@ -341,7 +341,7 @@ public:
         hisCount_ = hisFound;
 
         // rehash in opposite direction
-        ZHash dupZHash{};
+        ZHash dupZHash;
         for (int d = dupFound-1; d >= 0; --d) {
             dup[DupIndex{d}].zHash = dupZHash;
             dupZHash = ZHash{dupZHash, dup[DupIndex{d}].z};

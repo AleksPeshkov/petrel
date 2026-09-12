@@ -8,23 +8,23 @@ class TtEntry;
 
 class Node : public PositionMoves {
 protected:
-    const Ply ply{0}; // distance from root (root is ply == 0)
-    Ply pvPly{0}; // ply of nearest PV node, if pvPly == ply, this is PV node
-    Ply depth{0}; // remaining depth to horizon (should be set before search)
-    Ply baseR{0}; // base R (depth reduction), same for all child moves
+    const Ply ply; // distance from root (root is ply == 0)
+    Ply pvPly; // ply of nearest PV node, if pvPly == ply, this is PV node
+    Ply depth; // remaining depth to horizon (should be set before search)
+    Ply baseR; // base R (depth reduction), same for all child moves
 
-    Score eval{}; // static evaluation of the current position
-    Score cEval{}; // corrected static evaluation of the current position
-    Score score{}; // best score found, alpha <= score < beta
+    Score eval; // static evaluation of the current position
+    Score cEval; // corrected static evaluation of the current position
+    Score score; // best score found, alpha <= score < beta
     Score alpha{MateLoss}; // alpha-beta window lower margin
     Score beta{MateWin}; // alpha-beta window upper margin
     Bound bound{FailLow}; // default FailLow, until Exact or FailHigh move will be found later
 
-    Move currentMove{}; // last move made from *this into *child
-    Move bestMove{}; // TtMove or best move found
-    std::array<Move, 2> killers{}; // Killer heuristic
+    Move currentMove; // last move made from *this into *child
+    Move bestMove; // TtMove or best move found
+    std::array<Move, 2> killers; // Killer heuristic
 
-    PrincipalVariation::Index pvIndex{0}; // start of subPV for the current ply
+    PrincipalVariation::Index pvIndex; // start of subPV for the current ply
     TtEntry* tt{nullptr}; // pointer to the TT entry
     ZHash childZHash; // updated from parent or reset caused by currentMove
 
@@ -71,7 +71,7 @@ protected:
     constexpr Move counterMove() const;
     constexpr Move followupMove() const;
 
-    constexpr bool isRoot() const { return ply == 0_ply; } // ply == 0
+    constexpr bool isRoot() const { return ply.isNone(); } // ply == 0
     constexpr bool isPv() const { return ply == pvPly; } // ply == pvPly
     constexpr bool isCutNode() const { return (+ply - +pvPly) & 1; } // odd (ply - pvPly)
     constexpr bool isAllNode() const { return !isPv() && !isCutNode(); } // even (plv - pvPly)
