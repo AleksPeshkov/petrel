@@ -3,42 +3,6 @@
 
 #include "Index.hpp"
 
-enum bound_enum {
-    NoBound = 0, // default invalid value
-    FailLow = 0b01, // upper bound
-    FailHigh = 0b10, // lower bound
-    ExactBound = FailLow | FailHigh,
-};
-
-class Bound {
-public:
-    using _t = bound_enum;
-
-    static constexpr int bit_width() { return 2; }
-    static constexpr _t mask() { return static_cast<_t>((1u << bit_width()) - 1); }
-
-    constexpr Bound () : v_{NoBound} {}
-    constexpr Bound(_t b) : v_{b} {}
-
-    template <typename P, typename S> constexpr P pack(S shift) { return ::pack<P>(v_ & mask(), shift); }
-
-    template <typename T, typename S>
-    static constexpr Bound unpack(T packed, S shift) { return static_cast<_t>(::unpack(packed, shift, mask())); }
-
-    constexpr bool isNone() const { return v_ == NoBound; }
-    constexpr bool isAny() const { return !isNone(); }
-    constexpr bool is(Bound b) const {  return v_ == b.v_; }
-    constexpr bool has(Bound b) const { return v_ & b.v_; }
-
-    constexpr Bound operator ~ () const {
-        assert (isAny());
-        return is(FailLow) ? FailHigh : is(FailHigh) ? FailLow : *this;
-    }
-
-private:
-    _t v_;
-};
-
 static constexpr int ScoreBitWidth = 13;
 
 // position evaluation score, fits in 13 bits
@@ -67,6 +31,45 @@ enum score_enum : i16_t {
     PlusInfinity = -MinusInfinity, // 4095, positive bound, no position should eval to it
 };
 
+class Eval {
+public:
+    using _t = score_enum;
+private:
+    _t v_;
+    struct RawTag {};
+    constexpr Eval (RawTag, _t e) : v_{e} {}
+public:
+    static constexpr int bit_width() { return std::bit_width(static_cast<size_t>(-static_cast<int>(NoScore))); }
+    static constexpr _t mask() { return ::mask<_t>(bit_width()); }
+
+    constexpr Eval () : v_{NoScore} {}
+    constexpr explicit Eval (_t e) : v_{e} { assertOk(); }
+    static constexpr Eval clamp(int e) { return Eval{static_cast<_t>(std::clamp<int>(e, MinEval, MaxEval))}; }
+    friend constexpr Eval operator""_cp(unsigned long long);
+
+    constexpr _t operator * () const { return v_; }
+
+    constexpr bool isNone() const { return v_ == NoScore; }
+    constexpr bool isAny() const { return MinEval <= v_ && v_ <= MaxEval; }
+    constexpr bool isOk() const { return isNone() || isAny(); }
+    constexpr void assertOk() const { assert (isOk()); }
+
+    template <typename T, typename S>
+    static constexpr Eval unpack(T packed, S shift) {
+        int extracted = (packed >> shift) & mask();
+        constexpr auto sign_shift{ ::bit_width<int>() - bit_width() };
+        return Eval{RawTag{}, static_cast<_t>((extracted << sign_shift) >> sign_shift)};
+    }
+    template <typename P, typename S> constexpr P pack(S shift) const { return ::pack<P>(v_ & mask(), shift); }
+
+    friend constexpr Eval operator + (Eval a, Eval b) { assert (a.isAny()); assert (b.isAny()); return clamp(a.v_ + b.v_); }
+    friend constexpr Eval operator - (Eval a, Eval b) { assert (a.isAny()); assert (b.isAny()); return clamp(a.v_ - b.v_); }
+
+    friend constexpr bool operator == (Eval a, Eval b) { assert (a.isAny()); assert (b.isAny()); return a.v_ == b.v_; }
+    friend constexpr auto operator <=> (Eval a, Eval b) { assert (a.isAny()); assert (b.isAny()); return a.v_ <=> b.v_; }
+};
+constexpr Eval operator""_cp(unsigned long long n) { return Eval{static_cast<Eval::_t>(n)}; }
+
 // position evaluation score, fits in 13 bits
 class Score {
 public:
@@ -74,66 +77,56 @@ public:
 private:
     using Arg = Score;
     _t v_;
+    struct RawTag {};
+    constexpr Score (RawTag, _t e) : v_{e} {}
 public:
     static constexpr int bit_width() { return std::bit_width(static_cast<size_t>(-static_cast<int>(NoScore))); }
     static constexpr _t mask() { return ::mask<_t>(bit_width()); }
 
     constexpr Score () : v_{NoScore} {}
-    constexpr explicit Score (_t e) : v_{e} {}
-    friend constexpr Score operator""_cp(unsigned long long);
-
-    template <typename P, typename S> constexpr P pack(S shift) { return ::pack<P>(v_ & mask(), shift); }
+    constexpr Score (_t e) : v_{e} { assertOk(); }
+    constexpr Score (Eval e) : v_{*e} {}
 
     template <typename T, typename S>
     static constexpr Score unpack(T packed, S shift) {
         int extracted = (packed >> shift) & mask();
         // sign extension
         constexpr auto sign_shift{ ::bit_width<int>() - bit_width() };
-        return Score{static_cast<_t>((extracted << sign_shift) >> sign_shift)};
+        return {RawTag{}, static_cast<_t>((extracted << sign_shift) >> sign_shift)};
     }
+    template <typename P, typename S> constexpr P pack(S shift) { return ::pack<P>(v_ & mask(), shift); }
 
-    static constexpr Score clampEval(int e)  { return Score{static_cast<_t>( std::clamp<int>(e, MinEval, MaxEval) )}; }
-    static constexpr Score mateLoss(Ply ply) { return Score{static_cast<_t>(MateLoss + +ply)}; } // MateLoss + ply
-    static constexpr Score mateWin(Ply ply)  { return Score{static_cast<_t>(MateWin - +ply)}; } // MateWin - ply
+    constexpr _t operator * () const { return v_; }
+    constexpr explicit operator Eval () const { assert (isEval()); return Eval{v_}; }
 
     constexpr bool isAny() const { return MateLoss <= v_ && v_ <= MateWin; } // MateLoss <= v_ <= MateWin
     constexpr bool isNone() const { assert (v_ == NoScore || isAny()); return v_ == NoScore; }
     constexpr bool isEval() const { assert (isAny()); return MinEval <= v_ && v_ <= MaxEval; } // MinEval <= v_ <= MaxEval
+    constexpr bool isOk() const { return isNone() || isAny(); }
+    constexpr void assertOk() const { assert (isOk()); }
 
     friend constexpr bool operator == (Arg a, Arg b) { assert (a.isAny()); assert (b.isAny()); return a.v_ == b.v_; }
     friend constexpr auto operator <=> (Arg a, Arg b) { assert (a.isAny()); assert (b.isAny()); return a.v_ <=> b.v_; }
+
+    static constexpr Score mateLoss(Ply ply) { return static_cast<_t>(MateLoss + +ply); } // MateLoss + ply
+    static constexpr Score mateWin(Ply ply)  { return static_cast<_t>(MateWin - +ply); } // MateWin - ply
     constexpr bool isOk(Ply ply) const { assert (isAny()); return mateLoss(ply) <= *this && *this < mateWin(ply); }
+
+    constexpr Score operator - () const { assert (isAny()); return static_cast<_t>(-v_); }
 
     // 1_ply || 1_cp
     constexpr Score minus1() const {
-        assert (MateLoss <= v_); assert (v_ <= MateWin);
+        assert (isAny());
         //assert (v_ != MinEval); // boundary between mate and eval
         assert (v_ != MateLoss); // mate boundary
-        return Score{static_cast<_t>(v_ - 1)};
-    }
-
-    constexpr Score operator - () const {
-        assert (MateLoss <= v_); assert (v_ <= MateWin);
-        return Score{static_cast<_t>(-v_)};
-    }
-
-    friend constexpr Score operator + (Arg a, Arg b) {
-        assert (MinEval <= a.v_); assert (a.v_ <= MaxEval);
-        assert (MinEval <= b.v_); assert (b.v_ <= MaxEval);
-        return clampEval(a.v_ + b.v_);
-    }
-
-    friend constexpr Score operator - (Arg a, Arg b) {
-        assert (MinEval <= a.v_); assert (a.v_ <= MaxEval);
-        assert (MinEval <= b.v_); assert (b.v_ <= MaxEval);
-        return clampEval(a.v_ - b.v_);
+        return static_cast<_t>(v_ - 1);
     }
 
     // rebase from search root mate distance to ply relative
     constexpr Score toPly(Ply ply) const {
-        auto v = v_;
-        assert (v != NoScore); assert (MateLoss <= v); assert (v < MateWin);
+        assert (isAny());
 
+        auto v = v_;
         if (v < MinEval) {
             v = static_cast<_t>(v - +ply);
             assert (MateLoss <= v); assert (v < MateWin);
@@ -142,48 +135,41 @@ public:
             v = static_cast<_t>(v + +ply);
             assert (MateLoss <= v); assert (v < MateWin);
         }
-
-        return Score{v};
+        return v;
     }
 
     // rebase ply relative mate distance to search root
     constexpr Score fromPly(Ply ply) const {
+        if (!isAny()) { return {}; }
+
         auto v = v_;
-
-        if (!isAny()) { return {}; } // invalid TT entry
-
-        assert (MateLoss <= v && v < MateWin);
         if (v < MinEval) {
             v = static_cast<_t>(v + +ply);
             if (!(v < MinEval)) {
-                // probably cash collision
-                assert (v < MinEval);
-                return Score{MinEval};
+                // probably cache collision
+                return MinEval;
             }
         }
         else if (MaxEval < v) {
             v = static_cast<_t>(v - +ply);
             if (!(MaxEval < v)) {
-                // probably cash collision
-                assert (MaxEval < v);
-                return Score{MaxEval};
+                // probably cache collision
+                return MaxEval;
             }
         }
-
-        return Score{v};
+        return v;
     }
 
     friend ostream& operator << (ostream& os, Score score) {
         if (score.isNone()) { return os; }
 
         os << " score ";
-        auto v = score.v_;
 
+        auto v = score.v_;
         if (v < MinEval) {
             //assert ((v & 1) == 0); // even
             return os << "mate " << (MateLoss - v) / 2;
         }
-
         if (MaxEval < v) {
             //assert ((v & 1) == 1); // odd
             return os << "mate " << (MateWin - v + 1) / 2;
@@ -193,7 +179,39 @@ public:
     }
 };
 
-constexpr Score operator""_cp(unsigned long long n) { return Score{static_cast<Score::_t>(n)}; }
+enum bound_enum : u8_t {
+    NoBound = 0, // default invalid value
+    FailLow = 0b01, // upper bound
+    FailHigh = 0b10, // lower bound
+    ExactBound = FailLow | FailHigh,
+};
+
+class Bound {
+public:
+    using _t = bound_enum;
+
+    static constexpr int bit_width() { return 2; }
+    static constexpr _t mask() { return static_cast<_t>((1u << bit_width()) - 1); }
+
+    constexpr Bound () : v_{NoBound} {}
+    constexpr Bound(_t b) : v_{b} {}
+
+    template <typename T, typename S>
+    static constexpr Bound unpack(T packed, S shift) { return static_cast<_t>(::unpack(packed, shift, mask())); }
+    template <typename P, typename S> constexpr P pack(S shift) { return ::pack<P>(v_ & mask(), shift); }
+
+    constexpr bool isNone() const { return v_ == NoBound; }
+    constexpr bool isAny() const { return !isNone(); }
+    constexpr bool is(Bound b) const { assert (isAny()); assert (b.isAny()); return v_ == b.v_; }
+    constexpr bool has(Bound b) const { assert (isAny()); assert (b.isAny()); return v_ & b.v_; }
+
+    constexpr Bound operator ~ () const {
+        assert (isAny());
+        return is(FailLow) ? FailHigh : is(FailHigh) ? FailLow : *this;
+    }
+private:
+    _t v_;
+};
 
 class PieceCountTable {
     union element_type {

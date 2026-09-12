@@ -1,8 +1,8 @@
 #include "Position_impl.hpp"
 
-Score Position::evaluate() const {
+Eval Position::evaluate() const {
     auto eval = accumulator.evaluate();
-    return Score::clampEval(eval);
+    return Eval::clamp(eval);
 }
 
 void Position::flip(const Position& parent) {
