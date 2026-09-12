@@ -72,7 +72,7 @@ ReturnStatus SearchLimits::updateTimeStrategy(const PrincipalVariation& pv) {
             lastMove_ = bestMove;
             timeStrategy_ = HardMove; // best root move just have changed
             hardMoveDepth_ = depth;
-        } else if (lastScore_.isEval() && score.isEval() && score + 40_cp <= lastScore_) {
+        } else if (lastScore_.isEval() && score.isEval() && Eval{score} + 40_cp <= Eval{lastScore_}) {
             timeStrategy_ = HardMove; // root score have dropped
             hardMoveDepth_ = depth;
         } else if (timeStrategy_ == HardMove && hardMoveDepth_ + 2_ply <= depth) {
@@ -287,23 +287,23 @@ ReturnStatus Node::search() {
 
             if (ttScore.isEval() &&
                 (ttBound.is(ExactBound)
-                || (ttBound.is(FailHigh) && eval <= ttScore)
-                || (ttBound.is(FailLow) && ttScore <= eval)
+                || (ttBound.is(FailHigh) && eval <= Eval{ttScore})
+                || (ttBound.is(FailLow) && Eval{ttScore} <= eval)
             )) {
-                cEval = ttScore;
+                cEval = Eval{ttScore};
             } else {
                 cEval = eval;
             }
         }
     } while(false);
 
-    if (eval.isNone() && !inCheck()) { cEval = eval = evaluate(); }
-    assert ((inCheck() && eval.isNone()) || (!inCheck() && eval.isEval()));
+    if (eval.isNone() && !inCheck()) { eval = evaluate(); cEval = eval; }
+    assert ((inCheck() && eval.isNone()) || (!inCheck() && eval.isAny()));
     assert (bestMove.isNone() || isPossibleMove(bestMove));
 
     if (ply == Ply::last()) {
         // no room to search deeper
-        score = inCheck() ? alpha : cEval;
+        score = inCheck() ? alpha : Score{cEval};
         assert (currentMove.isNone());
         return ReturnStatus::Continue;
     }
@@ -323,14 +323,14 @@ ReturnStatus Node::search() {
     if (!isPv() && !inCheck()) {
         if (depth <= 3_ply) {
             auto delta = (depth == 1_ply) ? 50_cp : (depth == 2_ply) ? 150_cp : 200_cp;
-            if (Score{MinEval} <= beta && beta <= cEval-delta) {
+            if (Score{MinEval} <= beta && beta <= Score{cEval-delta}) {
                 // Static Null Move Pruning (Reverse Futility Pruning)
-                score = cEval;
+                score = Score{cEval};
                 assert (currentMove.isNone());
                 return ReturnStatus::Cutoff;
             } else {
                 delta = (depth == 1_ply) ? 50_cp : (depth == 2_ply) ? 250_cp : 350_cp;
-                if (cEval+delta < alpha && alpha <= Score{MaxEval}) {
+                if (Score{cEval+delta} < alpha && alpha <= Score{MaxEval}) {
                     // Razoring
                     return quiescence();
                 }
@@ -341,7 +341,7 @@ ReturnStatus Node::search() {
         if (
             depth >= 2_ply // overhead higher then gain at very low depth
             && MY.material().canNullMove() // avoid null move in late endgame
-            && Score{MinEval} <= beta && beta <= cEval
+            && Score{MinEval} <= beta && beta <= Score{cEval}
         ) {
             RETURN_CUTOFF (searchNullMove());
         }
@@ -571,7 +571,7 @@ ReturnStatus Node::quiescence() {
     assert (!inCheck());
 
     // stand pat
-    score = cEval;
+    score = Score{cEval};
     if (beta <= score) {
         assert (currentMove.isNone());
         return ReturnStatus::Cutoff;
@@ -642,8 +642,8 @@ ReturnStatus Node::searchNullMove() {
     currentMove = {};
     child().childNullMove();
 
-    Ply R{ beta <= cEval-400_cp }; // convert true to 1_ply
-    return negamax(4_ply + Ply{ +(depth-2_ply) / 4 } + R);
+    Ply R{ beta <= Score{cEval-400_cp} }; // convert true to 1_ply
+    return negamax(Ply{ (14 + +depth) / 4 } + R);
 }
 
 void Node::childNullMove() {
@@ -707,7 +707,7 @@ constexpr Move Node::followupMove() const {
 
 void Node::saveNode() {
     assert (bestMove.isNone() || isPseudoLegal(bestMove));
-    assert ((inCheck() && eval.isNone()) || (!inCheck() && eval.isEval() /*&& eval == evaluate()*/));
+    assert ((inCheck() && eval.isNone()) || (!inCheck() && eval.isAny() /*&& eval == evaluate()*/));
     assert (score.isOk(ply));
 
     TtEntry{ z(), eval, score.tt(ply), bound, depth, bestMove.ttMove() }.write(tt);
