@@ -114,7 +114,7 @@ public:
 
 // search tree distance in halfmoves
 struct Ply : Index<Ply, 64, u8_t> {
-    static constexpr Ply last() { return Ply{ size() - 1 }; } // Ply is limited to [0 .. Ply::last()
+    static constexpr Ply last() { return Ply{ size() - 1 }; } // Ply is clamped to [0 .. 63]
     /*static_assert(last() >= 2);*/
 
     constexpr Ply() : Index{0} {}
@@ -294,7 +294,7 @@ constexpr Rank rankOf(Officer officer) { return static_cast<Rank::_t>(*officer);
 constexpr Officer officerFrom(Rank rank) { return Officer{static_cast<Officer::_t>(*rank)}; }
 
 enum move_type_enum { MoveSpecial, MoveRB, MoveQN, MoveKing };
-struct MoveType : Index<MoveType, 4, move_type_enum> { using Index::Index; };
+struct MoveType : Index<MoveType, 4, move_type_enum> { explicit constexpr MoveType(_t v) : Index{v} {} };
 
 enum class CanBeKiller { No, Yes }; // No = 0, Yes = 1
 
@@ -319,31 +319,37 @@ private:
     _t v_;
 #endif
 
+    struct RawTag {};
+    constexpr TtMove (int n, RawTag) : v_{static_cast<_t>(n & mask())} {}
+
 public:
-    static constexpr _t none() { return 0; } // null move
     static constexpr int bit_width() { return 13; }
     static constexpr _t mask() { return ::mask<_t>(bit_width()); }
 
-    constexpr TtMove () : v_{none()} {} // null move
+    constexpr TtMove () : v_{0} {} // no move (null move)
     constexpr explicit TtMove (int n) : v_{static_cast<_t>(n & mask())} { assertOk(); }
 
     constexpr TtMove (Square from, Square to, CanBeKiller canBeKiller)
         : v_ {static_cast<_t>(to.pack(ShiftTo) | from.pack(ShiftFrom) | ::pack(canBeKiller, ShiftKiller))}
     { assertOk(); }
 
+    template <typename P, typename S>
+    constexpr P pack(S shift) const { return ::pack<P>(v_ & mask(), shift); }
+
     template <typename T, typename S>
-    static constexpr TtMove unpack(T packed, S shift) { return TtMove{ ::unpack(packed, shift, mask()) }; }
+    static constexpr TtMove unpack(T packed, S shift) { return TtMove{ ::unpack(packed, shift, mask()), RawTag{} }; }
 
     constexpr int operator + () const { return +v_; }
 
-    constexpr void assertOk() const { assert (v_ == none() || +from() != 0 || +to() != 0); } // check for canonical null move
+    constexpr bool isOk() const { return v_ == 0 || +from() != 0 || +to() != 0; } // check for canonical null move
+    constexpr void assertOk() const { assert (isOk()); }
 
-    constexpr Square from() const { assert (*this); return Square::unpack(v_, ShiftFrom); }
-    constexpr Square to() const { assert (*this); return Square::unpack(v_, ShiftTo); }
-    constexpr CanBeKiller canBeKiller() const { assert (*this); return ::unpack(v_, ShiftKiller, CanBeKiller::Yes); }
+    constexpr Square from() const { return Square::unpack(v_, ShiftFrom); }
+    constexpr Square to() const { return Square::unpack(v_, ShiftTo); }
+    constexpr CanBeKiller canBeKiller() const { return ::unpack(v_, ShiftKiller, CanBeKiller::Yes); }
 
     friend constexpr bool operator == (TtMove a, TtMove b) { return a.v_ == b.v_; }
-    constexpr explicit operator bool() const { return v_ != none(); }
+    constexpr explicit operator bool() const { return v_ != 0; }
 };
 
 static_assert (sizeof(TtMove) == sizeof(u16_t));
@@ -374,15 +380,15 @@ class Move {
 #endif
 
 public:
-    static constexpr _t none() { return 0; } // null move
-    constexpr Move() : v_{none()} {}
+    static constexpr int bit_width() { return 15; }
+    constexpr Move() : v_{0} {} // no move (null move)
     constexpr Move (TtMove ttMove, MoveType moveType)
         : v_{static_cast<_t>(+ttMove | moveType.pack(ShiftType))}
     { assertOk(); }
 
     constexpr TtMove ttMove() const { return TtMove{v_}; }
 
-    constexpr void assertOk() const { assert (v_ == none() || +from() != 0 || +to() != 0); } // check for canonical null move
+    constexpr void assertOk() const { assert (v_ == 0 || +from() != 0 || +to() != 0); } // check for canonical null move
 
     constexpr Square from() const { assert (*this); return Square::unpack(v_, ShiftFrom); }
     constexpr Square to() const { assert (*this); return Square::unpack(v_, ShiftTo); }
@@ -391,7 +397,7 @@ public:
     constexpr bool isSpecial() const { return moveType().is(MoveSpecial); }
 
     friend constexpr bool operator == (Move a, Move b) { return a.v_ == b.v_; }
-    constexpr explicit operator bool() const { return v_ != none(); }
+    constexpr explicit operator bool() const { return v_ != 0; }
 };
 
 static_assert (sizeof(Move) == sizeof(u16_t));

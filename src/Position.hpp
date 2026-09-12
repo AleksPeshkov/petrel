@@ -128,7 +128,7 @@ public:
     constexpr auto zHash() const { return zHash_; }
 
     // position static evaluation
-    Score evaluate() const;
+    Eval evaluate() const;
 
     // make move directly inside position itself
     void makeMove(Square, Square);

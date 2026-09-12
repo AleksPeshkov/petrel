@@ -225,10 +225,10 @@ public:
         Bound _bound,
         Ply _draft,
         TtMove _ttMove,
-        Score _eval
+        Eval _staticEval
     ) : v_{
         (((static_cast<_t>(+_ttMove) << ShiftMove) ^ +z) & MoveZMask)
-        | _eval.pack<_t>(ShiftEval)
+        | _staticEval.pack<_t>(ShiftEval)
         | _score.tt(ply).pack<_t>(ShiftScore)
         | _bound.pack<_t>(ShiftBound)
         | _draft.pack<_t>(ShiftDraft)
@@ -240,6 +240,7 @@ public:
         assert (bound().is(_bound));
         assert (draft() == _draft);
         assert (ttMove(z) == _ttMove);
+        assert (*staticEval() == *_staticEval);
     }
 
     constexpr explicit operator bool() const { return v_ != 0; }
@@ -253,7 +254,7 @@ public:
     constexpr Bound bound() const { return Bound::unpack(v_, ShiftBound); }
     constexpr Ply draft() const { return Ply::unpack(v_, ShiftDraft); }
     constexpr TtMove ttMove(Z z) const { return TtMove::unpack(v_ ^ +z, ShiftMove); }
-    constexpr Score eval() const { return Score::unpack(v_, ShiftEval); }
+    constexpr Eval staticEval() const { return Eval::unpack(v_, ShiftEval); }
 
     void refresh(TtEntry* p_ttEntry) {
         auto metaAge = the_ttMeta.age();

@@ -1279,7 +1279,7 @@ void Uci::readStartPos() {
 void Uci::position() {
     if (!leftUnparsedInput()) {
         Output ob;
-        ob << "info" << position_.evaluate();
+        ob << "info" << Score{ position_.evaluate() };
         ob << " fen "; fen(ob, position_);
         return;
     }
@@ -1341,10 +1341,10 @@ void Uci::savePv() {
 
         pos.generateMoves();
         assert (pos.isPossibleMove(move));
-        auto eval = pos.inCheck() ? Score{} : pos.evaluate();
+        auto staticEval = pos.inCheck() ? Eval{} : pos.evaluate();
 
         auto tt = the_tt.addr<TtEntry>(pos.z());
-        TtEntry{ pos.z(), ply, score, ExactBound, depth, move.ttMove(), eval }.write(tt);
+        TtEntry{ pos.z(), ply, score, ExactBound, depth, move.ttMove(), staticEval }.write(tt);
 
         pos.makeMove(move.from(), move.to());
         score = -score;
