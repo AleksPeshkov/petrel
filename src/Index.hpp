@@ -214,7 +214,7 @@ public:
     constexpr Square mirrorMask() const { return static_cast<_t>(file() < FileD ? 0 : 7); }
 
     /// move pawn forward
-    constexpr Square rankForward() const { return static_cast<_t>(v_ + A8 - A7); }
+    constexpr Square forward() const { return static_cast<_t>(v_ + A8 - A7); }
 
     constexpr bool isOn(Rank r) const { return rank() == r; }
     constexpr bool isOn(File f) const { return file() == f; }
