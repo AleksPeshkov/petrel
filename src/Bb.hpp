@@ -27,15 +27,29 @@ public:
     static constexpr Bb full() { return Bb{U64(0xffff'ffff'ffff'ffff)}; }
 
     constexpr Bb operator ~ () const { return Bb{::byteswap(v_)}; }
-    constexpr void move(Square from, Square to) { assert (from != to); *this -= Bb{from}; *this += Bb{to}; }
+    constexpr Bb move(Square from, Square to) const { assert (from != to); return *this - Bb{from} + Bb{to}; }
 
-    constexpr Bb pForward() const { return *this >> 8u; }
-    constexpr Bb pBackward() const { return *this << 8u; }
-    constexpr Bb pForwardDiag() const { return (*this % Bb{FileH} >> 9u) | (*this % Bb{FileA} >> 7u); }
-    constexpr Bb pBackwardDiag() const { return (*this % Bb{FileH} << 7u) | (*this % Bb{FileA} << 9u); }
+    constexpr Bb forward() const { return *this >> 8u; }
+    constexpr Bb backward() const { return *this << 8u; }
+    constexpr Bb forwardDiag() const { return (*this % Bb{FileH} >> 9u) | (*this % Bb{FileA} >> 7u); }
+    constexpr Bb backwardDiag() const { return (*this % Bb{FileH} << 7u) | (*this % Bb{FileA} << 9u); }
 
     // bidirectional signed rank shift
-    constexpr Bb shiftRank(signed r) { return Bb{ r >= 0 ? (v_ << 8*r) : (v_ >> -8*r) }; }
+    constexpr Bb shiftRank(signed r) const { return Bb{ r >= 0 ? (v_ << 8*r) : (v_ >> -8*r) }; }
+
+    friend ostream& operator << (ostream& os, Bb bb) {
+        os << "    a b c d e f g h\n";
+        for (auto rank : range<Rank>()) {
+            os << rank << " |";
+            for (auto file : File::a_to_h()) {
+                Square sq{file, rank};
+                os << " " << (bb.has(sq) ? 'x'  : '.');
+            }
+            os << '\n';
+        }
+        os << "    a b c d e f g h\n";
+        return os;
+    }
 };
 
 constexpr Bb Square::bbRank() const { return Bb{rank()} - Bb{*this}; }
@@ -104,20 +118,6 @@ public:
     constexpr Bb operator() (Square from, Square to) const { return inBetween[from][to]; }
 
 };
-
-inline ostream& operator << (ostream& os, Bb bb) {
-    os << "    a b c d e f g h\n";
-    for (auto rank : range<Rank>()) {
-        os << rank << " |";
-        for (auto file : File::a_to_h()) {
-            Square sq{file, rank};
-            os << " " << (bb.has(sq) ? 'x'  : '.');
-        }
-        os << '\n';
-    }
-    os << "    a b c d e f g h\n";
-    return os;
-}
 
 // line (file, rank, diagonal) in between two squares (excluding both ends) or 0
 extern const InBetween inBetween;
