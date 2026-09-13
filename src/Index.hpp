@@ -380,7 +380,7 @@ constexpr Officer officerFrom(Rank rank) { return Officer{static_cast<Officer::_
 enum class ReturnStatus {
     Continue, // continue search normally
     Stop,     // stop current search (timeout or other termination reason)
-    Cutoff,   // prune current node search (futility or beta cutoff)
+    Cutoff,   // prune current node search (beta cutoff)
 };
 #define RETURN_IF_STOP(visitor) { if (visitor == ReturnStatus::Stop) { return ReturnStatus::Stop; } } ((void)0)
 #define RETURN_CUTOFF(visitor) { ReturnStatus status = visitor; if (status != ReturnStatus::Continue) { return status; }} ((void)0)
