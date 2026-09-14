@@ -936,12 +936,12 @@ ostream& Uci::info_pv(ostream& os) const {
     }
 
     void assert_fail(const char* assertion, const char* file, unsigned int line, const char* func) {
-        io::error( std::string("Assertion failed (") + file + ":" + std::to_string(line) + "): " + func + ": " + assertion);
+        io::error( std::string("Assertion failed (") + file + ":" + std::to_string(line) + "): " + func + ": ", assertion);
         std::exit(EXIT_FAILURE); // graceful exit without core dump
     }
 #endif
 
-void io::error(std::string_view message) { The_uci.error(message); }
+void io::error(std::string_view prefix, std::string_view suffix) { The_uci.error(prefix, suffix); }
 
 
 void Uci::error(std::string_view prefix, std::string_view suffix) const {
