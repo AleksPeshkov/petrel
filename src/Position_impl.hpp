@@ -56,83 +56,102 @@ void Position::setLegalEnPassant(Square ep) {
     }
 }
 
-inline void DualAcc::setup(const Position& pos) {
-    mirror[My] = pos._(My).sqKing().mirrorMask();
-    side[My].setup<My>(pos, mirror[My]);
+template <Side::_t My>
+void Position::nnUpdate() {
+    constexpr Side::_t Op{~My};
 
-    mirror[Op] = pos._(Op).sqKing().mirrorMask();
-    side[Op].setup<Op>(pos, mirror[Op]);
-}
-
-struct PiecesIndex : Index<PiecesIndex, 2*Pi::size()> { using Index::Index; };
-
-template <Side::_t AccMy>
-inline void Acc::setup(const Position& pos, Square mirror) {
-    assert (pos._(AccMy).sqKing().mirrorMask() == mirror);
-
+    array<Fi, PieceList> fi;
     int count{0};
-    array<Fi, PiecesIndex> fi;
 
-    auto& my{ pos._(AccMy) };
-    for (Pi pi : my.any()) {
-        fi[PiecesIndex{count++}] = {My, my.piece(pi), my.sq(pi)^mirror};
+    // king's location dependant horizontal mirror mask
+    hm_[My] = _(My).sqKing().mirrorMask();
+    for (Pi pi : _(My).any()) {
+        fi[{count++}] = {side_to_move_enum::My, _(My).piece(pi), _(My).sq(pi)^hm_[My]};
     }
 
     //TRICK: flip pieces squares perspective for opposite side
-    auto op_mirror = ~mirror;
-    auto& op{ pos._(~AccMy) };
-    for (Pi pi : op.any()) {
-        fi[PiecesIndex{count++}] = {Op, op.piece(pi), op.sq(pi)^op_mirror};
+    auto m = ~hm_[My];
+    for (Pi pi : _(Op).any()) {
+        fi[{count++}] = {side_to_move_enum::Op, _(Op).piece(pi), _(Op).sq(pi)^m};
     }
 
-    for (auto n : range<AccIndex>()) {
-        _t a{};
-        for (int i = 0; i < count; ++i) {
-            a = adds_i16(a, nnue.w0[ fi[PiecesIndex{i}]][n] );
-        }
-        acc[n] = a;
-    }
+    nnue.update(dacc_[My], fi, count);
 }
 
-constexpr void DualAcc::kingHop(const Position& pos, Square from, Square to) {
-    assert (from != to);
-    if (+(from ^ to) & 4) {
-        // king crossed the horizontal middle line
-        mirror[Op] = mirror[Op].mirror();
-        side[Op].setup<Op>(pos, mirror[Op]);
-    } else {
-        side[Op].hop(mirror[Op], My, King, from, to);
-    }
-    side[My].hop(~mirror[My], Op, King, from, to);
+inline void Position::nnUpdate() {
+    nnUpdate<My>();
+    nnUpdate<Op>();
 }
 
-constexpr void DualAcc::kingCapture(const Position& pos, Square from, Square to, NonKingPiece captured) {
-    assert (from != to);
-    if (+(from ^ to) & 4) {
-        // king crossed the horizontal middle line
-        mirror[Op] = mirror[Op].mirror();
-        side[Op].setup<Op>(pos, mirror[Op]);
-    } else {
-        side[Op].capture(mirror[Op], My, King, from, to, captured);
-    }
-    side[My].capture(~mirror[My], Op, King, from, to, captured);
+constexpr void Position::nnHop(const Position& parent, Fi sub1, Fi add1) {
+    hm_[Op] = parent.hm_[My];
+    nnue.hop(dacc_[Op], parent.dacc_[My], ~Fi{hm_[Op]}, sub1, add1); // ~Fi{} change piece's side
+
+    hm_[My] = parent.hm_[Op];
+    nnue.hop(dacc_[My], parent.dacc_[Op], Fi{~hm_[My]}, sub1, add1); // Fi{~sq} square mask vertical flip
+
+    assert (hm_[My] == _(My).sqKing().mirrorMask());
+    assert (hm_[Op] == _(Op).sqKing().mirrorMask());
 }
 
-constexpr void DualAcc::castle(const Position& pos, Square kingFrom, Square kingTo, Square rookFrom, Square rookTo) {
-    assert (kingFrom != rookFrom); assert (kingTo != rookTo);
-    assert (kingFrom.isOn(Rank1)); assert (rookTo.isOn(Rank1));
-    if (+(kingFrom ^ kingTo) & 4) {
-        // king crossed the horizontal middle line
-        mirror[Op] = mirror[Op].mirror();
-        side[Op].setup<Op>(pos, mirror[Op]);
+constexpr void Position::nnCapture(const Position& parent, Fi sub1, Fi add1, Fi sub2) {
+    hm_[Op] = parent.hm_[My];
+    nnue.capture(dacc_[Op], parent.dacc_[My], ~Fi{hm_[Op]}, sub1, add1, sub2); // ~Fi{} change piece's side
+
+    hm_[My] = parent.hm_[Op];
+    nnue.capture(dacc_[My], parent.dacc_[Op], Fi{~hm_[My]}, sub1, add1, sub2);  // Fi{~sq} square mask vertical flip
+
+    assert (hm_[My] == _(My).sqKing().mirrorMask());
+    assert (hm_[Op] == _(Op).sqKing().mirrorMask());
+}
+
+constexpr void Position::nnKingHop(const Position& parent, bool hm, Fi sub1, Fi add1) {
+    if (hm) {
+        nnUpdate<Op>(); // recalculate all pieces
     } else {
-        side[Op].castle(mirror[Op], My, kingFrom, kingTo, rookFrom, rookTo);
+        hm_[Op] = parent.hm_[My];
+        nnue.hop(dacc_[Op], parent.dacc_[My], ~Fi{hm_[Op]}, sub1, add1); // ~Fi{} change piece's side
     }
-    side[My].castle(~mirror[My], Op, kingFrom, kingTo, rookFrom, rookTo);
+
+    hm_[My] = parent.hm_[Op];
+    nnue.hop(dacc_[My], parent.dacc_[Op], Fi{~hm_[My]}, sub1, add1); // Fi{~sq} square mask vertical flip
+
+    assert (hm_[My] == _(My).sqKing().mirrorMask());
+    assert (hm_[Op] == _(Op).sqKing().mirrorMask());
+}
+
+constexpr void Position::nnKingCapture(const Position& parent, bool hm, Fi sub1, Fi add1, Fi sub2) {
+    if (hm) {
+        nnUpdate<Op>(); // recalculate all pieces
+    } else {
+        hm_[Op] = parent.hm_[My];
+        nnue.capture(dacc_[Op], parent.dacc_[My], ~Fi{hm_[Op]}, sub1, add1, sub2); // ~Fi{} change piece's side
+    }
+
+    hm_[My] = parent.hm_[Op];
+    nnue.capture(dacc_[My], parent.dacc_[Op], Fi{~hm_[My]}, sub1, add1, sub2); // Fi{~sq} square mask vertical flip
+
+    assert (hm_[My] == _(My).sqKing().mirrorMask());
+    assert (hm_[Op] == _(Op).sqKing().mirrorMask());
+}
+
+constexpr void Position::nnCastling(const Position& parent, bool hm, Fi sub1, Fi add1, Fi sub2, Fi add2) {
+    if (hm) {
+        nnUpdate<Op>(); // recalculate all pieces
+    } else {
+        hm_[Op] = parent.hm_[My];
+        nnue.castling(dacc_[Op], parent.dacc_[My], ~Fi{hm_[Op]}, sub1, add1, sub2, add2); // ~Fi{} change piece's side
+    }
+
+    hm_[My] = parent.hm_[Op];
+    nnue.castling(dacc_[My], parent.dacc_[Op], Fi{~hm_[My]}, sub1, add1, sub2, add2); // Fi{~sq} square mask vertical flip
+
+    assert (hm_[My] == _(My).sqKing().mirrorMask());
+    assert (hm_[Op] == _(Op).sqKing().mirrorMask());
 }
 
 template <Side::_t My, Position::make_move_flags_enum Flags>
-bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
+bool Position::makeMove(const Position& parent, Square from, Square to, auto&& flipPrefetch) {
     constexpr Side::_t Op{~My};
 
     Pi pi{ _(My).pi(from) };
@@ -160,7 +179,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
             _(My).pawnHop(pi, from, to);
             _(Op).capture(Pawn, ~ep); //TRICK: also clears en passant victim
             updateSliderAttacks<My>(_(My).affectedBy(from, to, ep), _(Op).affectedBy(~from, ~to, ~ep));
-            if constexpr (Flags & WithEval) { accumulator.ep(from, to, ep); }
+            if constexpr (Flags & WithEval) { nnCapture(parent, {My,Pawn,from}, {My,Pawn,to}, {Op,Pawn,ep}); }
             return true; // end of en passant capture move
         }
 
@@ -192,13 +211,13 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
 
                 _(Op).capture(captured, ~to);
                 updateSliderAttacks<My>(_(My).affectedBy(from) | promoted, _(Op).affectedBy(~from));
-                if constexpr (Flags & WithEval) { accumulator.promote(from, officer, to, captured); }
+                if constexpr (Flags & WithEval) { nnCapture(parent, {My,Pawn,from}, {My,officer,to}, {Op,captured,to}); }
                 return true; // end of pawn promotion move with capture
             }
 
             if constexpr (Flags & WithZobrist) { flipPrefetch(); }
             updateSliderAttacks<My>(_(My).affectedBy(from, to) | promoted, _(Op).affectedBy(~from, ~to));
-            if constexpr (Flags & WithEval) { accumulator.promote(from, officer, to); }
+            if constexpr (Flags & WithEval) { nnHop(parent, {My,Pawn,from}, {My,officer,to}); }
             return true; // end of pawn promotion move without capture
         }
 
@@ -215,7 +234,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
 
             _(Op).capture(captured, ~to);
             updateSliderAttacks<My>(_(My).affectedBy(from), _(Op).affectedBy(~from));
-            if constexpr (Flags & WithEval) { accumulator.capture(Pawn, from, to, captured); }
+            if constexpr (Flags & WithEval) { nnCapture(parent, {My,Pawn,from}, {My,Pawn,to}, {Op,captured,to}); }
             return true; // end of simple pawn capture move
         }
 
@@ -230,7 +249,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
             if constexpr (Flags & WithZobrist) { flipPrefetch(); }
             updateSliderAttacks<My>(_(My).affectedBy(from, to), _(Op).affectedBy(~from, ~to));
         }
-        if constexpr (Flags & WithEval) { accumulator.hop(Pawn, from, to); }
+        if constexpr (Flags & WithEval) { nnHop(parent, {My,Pawn,from}, {My,Pawn,to}); }
         return true; // end of simple pawn push move
     } // no pawn moves anymore
 
@@ -259,7 +278,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
 
             _(Op).capture(captured, ~to);
             updateSliderAttacks<My>(_(My).affectedBy(from)); // king cannot affect enemy attacks
-            if constexpr (Flags & WithEval) { accumulator.kingCapture(*this, from, to, captured); }
+            if constexpr (Flags & WithEval) { nnKingCapture(parent, Square::isMidCrossed(from, to), {My,King,from}, {My,King,to}, {Op,captured,to}); }
             return true; // end of king capture move
         }
 
@@ -269,7 +288,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
         }
 
         updateSliderAttacks<My>(_(My).affectedBy(from, to)); // king cannot affect enemy attacks
-        if constexpr (Flags & WithEval) { accumulator.kingHop(*this, from, to); }
+        if constexpr (Flags & WithEval) { nnKingHop(parent, Square::isMidCrossed(from, to), {My,King,from}, {My,King,to}); }
         return shouldResetZHash; // end of king non-capture move
     } // no king moves anymore
 
@@ -298,7 +317,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
             //TRICK: castling rook should attack 'kingFrom' square
             //TRICK: only first rank sliders can be affected
             updateSliderAttacks<My>(_(My).affectedBy(rookFrom, kingFrom) & _(My).any(Rank1));
-            if constexpr (Flags & WithEval) { accumulator.castle(*this, kingFrom, kingTo, rookFrom, rookTo); }
+            if constexpr (Flags & WithEval) { nnCastling(parent, Square::isMidCrossed(kingFrom, kingTo), {My,King,kingFrom}, {My,King,kingTo}, {My,Rook,rookFrom}, {My,Rook,rookTo}); }
             return true; // end of castling move
         }
 
@@ -324,7 +343,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
 
         _(Op).capture(captured, ~to);
         updateSliderAttacks<My>(_(My).affectedBy(from) | PiMask{pi}, _(Op).affectedBy(~from));
-        if constexpr (Flags & WithEval) { accumulator.capture(officer, from, to, captured); }
+        if constexpr (Flags & WithEval) { nnCapture(parent, {My,officer,from}, {My,officer,to}, {Op,captured,to}); }
         return true; // end of officer's capture
     }
 
@@ -334,12 +353,12 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
     }
 
     updateSliderAttacks<My>(_(My).affectedBy(from, to), _(Op).affectedBy(~from, ~to));
-    if constexpr (Flags & WithEval) { accumulator.hop(officer, from, to); }
+    if constexpr (Flags & WithEval) { nnHop(parent, {My,officer,from}, {My,officer,to}); }
     return shouldResetZHash; // end of officers's noncapture move
 }
 
 bool Position::makeMove(const Position& parent, Square from, Square to, ZHash zHash, auto&& prefetch) {
-    flip(parent);
+    copy_swap(parent);
     zHash_ = zHash;
     zobrist_ = parent.zobrist_;
 
@@ -351,7 +370,7 @@ bool Position::makeMove(const Position& parent, Square from, Square to, ZHash zH
     };
 
     // current position flipped its sides relative to parent, so we make the move inplace for the Op
-    bool shouldResetZHash = makeMove<Op, Full>(from, to, flipPrefetch);
+    bool shouldResetZHash = makeMove<Op, Full>(parent, from, to, flipPrefetch);
     //assert (z() == generateZobrist().v()); // true, but slow to compute
 
     prefetch(z()); // prefetch again after NNUE update

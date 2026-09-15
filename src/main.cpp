@@ -1,4 +1,5 @@
 #include <csignal>
+#include "nnue.hpp"
 #include "Uci.hpp"
 
 using io::cerr;
@@ -20,6 +21,8 @@ int main(int argc, const char* argv[]) {
         appName = (pos == std::string_view::npos) ? path : path.substr(pos + 1);
         if (!appName.empty()) { the_uci.setAppName(appName); }
     }
+
+    nnue.validate_embedded();
 
     const char* initFileName = nullptr;
     bool runBench = false;

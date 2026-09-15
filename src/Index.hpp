@@ -165,6 +165,7 @@ struct ChessVariant : Index<ChessVariant, 2, chess_variant_enum> { constexpr Che
 
 enum piece_index_enum : u8_t { PiKing = 0 }; // king index is always 0
 struct Pi : Index<Pi, 16, piece_index_enum> { constexpr Pi (_t pi) : Index{pi} {} };
+struct PieceList : Index<PieceList, 2*Pi::size()> { constexpr PieceList(_t v) : Index{v} {} };
 
 enum file_enum { FileA, FileB, FileC, FileD, FileE, FileF, FileG, FileH, };
 struct File : Index<File, 8, file_enum> {
@@ -214,11 +215,11 @@ public:
     // flip side of the board (vertical mirror)
     constexpr Square operator ~ () const { return *this ^ static_cast<_t>(070); }
 
-    // horizontal mirror
-    constexpr Square mirror() const { return *this ^ static_cast<_t>(7); }
-
     // king dependant horizontal mirror mask
     constexpr Square mirrorMask() const { return static_cast<_t>(file() < FileE ? 7 : 0); }
+
+    // king move crossed the horizontal middle line
+    static constexpr bool isMidCrossed(Square from, Square to) { return +(from ^ to) & 4; }
 
     /// move pawn forward
     constexpr Square forward() const { return static_cast<_t>(v_ + A8 - A7); }
