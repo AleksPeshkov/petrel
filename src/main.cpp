@@ -1,7 +1,10 @@
 #include "io.hpp"
+#include "nnue.hpp"
 #include "Uci.hpp"
 
 int main(int argc, const char* argv[]) {
+    nnue.validate_embedded();
+
     std::string_view appName{"petrel"};
     if (argc > 0 && argv[0] != nullptr) {
         std::string_view path{argv[0]};

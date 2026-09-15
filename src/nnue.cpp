@@ -5,58 +5,80 @@
 #define INCBIN_ALIGNMENT_INDEX 6
 #include "incbin.h"
 
-struct CACHE_ALIGN IncbinNnue {
-    Nnue::W0 w0; // feature weights, feature biases embeded into both sides kings weights
-    array<Nnue::_t, Nnue::DualAccIndex> w1; // output weights
-    i64_t b1; // output bias, padded to 64 bytes
-};
+INCBIN(Nnue, incbin_nnue, "net/quantised.bin");
+constinit const Nnue& nnue = *incbin_nnue_data;
 
-INCBIN(IncbinNnue, incbin_nnue, "net/quantised.bin");
-
-Nnue::Nnue() {
+void Nnue::validate_embedded() const {
     if (incbin_nnue_size != sizeof(Nnue)) {
         std::cerr << "petrel: fatal error: invalid embedded NNUE file size: " << incbin_nnue_size << ", expected " << sizeof(Nnue) << " bytes\n";
         std::exit(EXIT_FAILURE);
     }
 
-    const IncbinNnue& incbin = *incbin_nnue_data;
-    w0 = incbin.w0; // copy as is
-    b1 = incbin.b1; // copy as is
-
-    for (auto n : range<DualAccIndex>()) {
-        auto w = incbin.w1[n];
-        for (int lane = 0; lane < 16; ++lane) {
-            // 1) rounding happens only when _w_ lowest bit is one
-            // 2) _mm256_mulhrs_epi16 rounds positive product up, negative -- towards zero
-            // 3) _mm256_madd_epi16 adds even and odd lanes together
-            // 4) compensate systematic upward error by rounding down odd _w_ on odd lane
-            if ((w[lane] & 1) && (lane & 1)) { w[lane] -= 1; }
-        }
-        w1[n] = w;
-    }
-
     #ifndef NDEBUG
-        i16_t w_max = 0;
-        for (auto f : range<FeatureIndex>() ){
+        using lane_t = i16_t;
+
+        constexpr int W0_count = sizeof(W0) / sizeof(lane_t);
+        const lane_t W0_top1 = 1024;
+        const lane_t W0_bottom1 = -1024;
+        const lane_t W0_top2 = 2048;
+        const lane_t W0_bottom2 = -2048;
+        int w0_over_top1 = 0;
+        int w0_under_bottom1 = 0;
+        int w0_over_top2 = 0;
+        int w0_under_bottom2 = 0;
+
+        lane_t w0_max = -32768;
+        lane_t w0_min = 32767;
+        i64_t w0_sum = 0;
+
+        for (auto f : range<Fi>()) {
             for (auto n : range<AccIndex>()) {
                 auto w = w0[f][n];
                 for (int lane = 0; lane < 16; ++lane) {
-                    if (w_max < std::abs(w[lane])) { w_max = std::abs(w[lane]); }
+                    if (w0_min > w[lane]) { w0_min = w[lane]; }
+                    if (w0_max < w[lane]) { w0_max = w[lane]; }
+                    if (w[lane] >= W0_top1) { ++w0_over_top1; }
+                    if (w[lane] <= W0_bottom1) { ++w0_under_bottom1; }
+                    if (w[lane] >= W0_top2) { ++w0_over_top2; }
+                    if (w[lane] <= W0_bottom2) { ++w0_under_bottom2; }
+                    w0_sum += std::abs(w[lane]);
                 }
             }
         }
-        std::cout << "w0 max: " << w_max << std::endl;
+        std::cout << "ave |w0| = " << (w0_sum + W0_count/2) / W0_count << '\n';
+        std::cout << " min w0 = " << w0_min << '\n';
+        std::cout << "  <= " << W0_bottom1 << ": " << w0_under_bottom1 << " out of " << W0_count << '\n';
+        std::cout << "  <= " << W0_bottom2 << ": " << w0_under_bottom2 << " out of " << W0_count << '\n';
+        std::cout << " max w0 = " << w0_max << '\n';
+        std::cout << "  >= " << W0_top1 << ": " << w0_over_top1 << " out of " << W0_count << '\n';
+        std::cout << "  >= " << W0_top2 << ": " << w0_over_top2 << " out of " << W0_count << '\n';
+        std::cout << std::endl;
 
-        w_max = 0;
-        auto w_min = 4096;
-        for (auto n : range<DualAccIndex>()) {
-            auto w = w1[n];
+        constexpr auto W1_count = sizeof(W1) / sizeof(i16_t);
+        lane_t w1_max = -32768;
+        lane_t w1_min = 32767;
+        int w1_over_8k = 0;
+        int w1_over_16k = 0;
+        i64_t w1_sum = 0;
+        for (auto n : range<AccIndex>()) {
+            auto am = abs(w1[My][n]);
+            auto ao = abs(w1[Op][n]);
+            auto a = max(am, ao);
             for (int lane = 0; lane < 16; ++lane) {
-                if (w_min > std::abs(w[lane])) { w_min = std::abs(w[lane]); }
-                if (w_max < std::abs(w[lane])) { w_max = std::abs(w[lane]); }
+                if (w1_min > a[lane]) { w1_min = a[lane]; }
+                if (w1_max < a[lane]) { w1_max = a[lane]; }
+                if (am[lane] > 8191) { ++w1_over_8k; }
+                if (ao[lane] > 8191) { ++w1_over_8k; }
+                if (am[lane] > 16383) { ++w1_over_16k; }
+                if (ao[lane] > 16383) { ++w1_over_16k; }
+                w1_sum += am[lane] + ao[lane];
             }
         }
-        std::cout << "w1 min: " << w_min << std::endl;
-        std::cout << "w1 max: " << w_max << std::endl;
+        std::cout << "ave |w1| = " << (w1_sum + W1_count/2) / W1_count << '\n';
+        std::cout << "min max(w1) = " << w1_min << '\n';
+        std::cout << "max |w1| = " << w1_max << "\n";
+        std::cout << " >= 8192: " << w1_over_8k << " out of " << W1_count << '\n';
+        std::cout << " >= 16384: " << w1_over_16k << " out of " << W1_count << '\n';
+        std::cout << std::endl;
     #endif
 }
