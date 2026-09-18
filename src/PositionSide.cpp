@@ -39,7 +39,7 @@ int PositionSide::countAttackersTo(Square sq0, Bb occupied) const {
 
     for (auto pi2 : sliders2) {
         Square sq2{sq(pi2)};
-        if (!::attacksFrom(typeOf(pi2), sq0).has(sq2)) {
+        if (!::attacksFrom(piece(pi2), sq0).has(sq2)) {
             sliders2 -= PiMask{pi2};
         }
     }
@@ -72,24 +72,24 @@ void PositionSide::setLeaperAttacks() {
     assert (traits.checkers().isNone());
 
     for (Pi pi : types.leapers()) {
-        setLeaperAttack(pi, typeOf(pi), sq(pi));
+        setLeaperAttack(pi, piece(pi), sq(pi));
     }
 }
 
 void PositionSide::capture(Square from) {
     Pi pi{ this->pi(from) };
-    NonKingType ty{*typeOf(pi)};
-    assert (!ty.is(King));
+    NonKingPiece nonKing{*piece(pi)};
+    assert (!nonKing.is(King));
 
-    assertOk(pi, ty, from);
+    assertOk(pi, nonKing, from);
 
     bbSide_ -= Bb{from};
-    if (ty.is(Pawn)) {
+    if (nonKing.is(Pawn)) {
         bbPawns_ -= Bb{from};
         bbPawnAttacks_ = bbPawns_.pForwardDiag();
     }
 
-    material_.clear(NonKingType{ty});
+    material_.clear(nonKing);
     attacks_.clear(pi);
     squares.clear(pi);
     types.clear(pi);
@@ -98,28 +98,26 @@ void PositionSide::capture(Square from) {
 
 void PositionSide::move(Pi pi, Square from, Square to) {
     assert (from != to);
-    assertOk(pi, typeOf(pi), from);
+    assertOk(pi, piece(pi), from);
 
     squares.set(pi, to);
     bbSide_.move(from, to);
 }
 
 // simple non king, non pawn move
-void PositionSide::move(Pi pi, PieceType ty, Square from, Square to) {
-    assert (!ty.is(King)); assert (!ty.is(Pawn));
-
+void PositionSide::move(Pi pi, Officer officer, Square from, Square to) {
     move(pi, from, to);
 
-    if (ty.is(Knight)) {
+    if (officer.is(Knight)) {
         assert (traits.isNone(pi)); // nothing to clear or already cleared
         setLeaperAttack(pi, Knight, to);
     }
     else {
         traits.clear(pi);
-        setPinner(pi, SliderType{*ty}, to);
+        setPinner(pi, Slider{*officer}, to);
     }
 
-    assertOk(pi, ty, to);
+    assertOk(pi, officer, to);
 }
 
 void PositionSide::movePawn(Square from, Square to) {
@@ -136,15 +134,15 @@ void PositionSide::movePawn(Square from, Square to) {
     assertOk(pawn, Pawn, to);
 }
 
-Pi PositionSide::piPromoted(Square from, PromoType ty, Square to) {
-    Pi pawn{pi(from)};
+Pi PositionSide::piPromoted(Square from, Officer officer, Square to) {
+    Pi pawn{ pi(from) };
     assert (from.isOn(Rank7));
     assert (to.isOn(Rank8));
     assert (traits.isPromotable(pawn));
     assertOk(pawn, Pawn, from);
 
     bbSide_.move(from, to);
-    material_.promote(ty);
+    material_.promote(officer);
 
     // remove pawn
     bbPawns_ -= Bb{from};
@@ -156,66 +154,66 @@ Pi PositionSide::piPromoted(Square from, PromoType ty, Square to) {
 
     // drop promoted piece to the most valuable if possible
     //TODO: resort all pieces
-    Pi promo = PieceSet(any()).piFirstVacant();
-    assert (promo <= pawn);
+    Pi promoted{ PieceSet(any()).piFirstVacant() };
+    assert (promoted <= pawn);
 
-    squares.drop(promo, to);
-    types.drop(promo, ty);
+    squares.drop(promoted, to);
+    types.drop(promoted, officer);
 
-    if (ty.is(Knight)) {
-        setLeaperAttack(promo, Knight, to);
+    if (officer.is(Knight)) {
+        setLeaperAttack(promoted, Knight, to);
     }
     else {
-        setPinner(promo, SliderType{*ty}, to);
+        setPinner(promoted, Slider{*officer}, to);
     }
 
-    assertOk(promo, ty, to);
-    return promo;
+    assertOk(promoted, officer, to);
+    return promoted;
 }
 
 void PositionSide::updateMovedKing(Square to) {
     // king move cannot check
-    assert (traits.isNone(Pi{TheKing}));
+    assert (traits.isNone(PiKing));
     assert (!::attacksFrom(King, to).has(opKing));
-    attacks_.set(Pi{TheKing}, ::attacksFrom(King, to));
+    attacks_.set(PiKing, ::attacksFrom(King, to));
     traits.clearCastlings();
 
-    assertOk(Pi{TheKing}, King, to);
+    assertOk(PiKing, King, to);
 }
 
-void PositionSide::castle(Square kingFrom, Square kingTo, Pi rook, Square rookFrom, Square rookTo) {
-    assertOk(Pi{TheKing}, King, kingFrom);
-    assertOk(rook, Rook, rookFrom);
+void PositionSide::castle(Square kingFrom, Square kingTo, Pi piRook, Square rookFrom, Square rookTo) {
+    assertOk(PiKing, King, kingFrom);
+    assertOk(piRook, Rook, rookFrom);
 
     // possible overlap in Chess960
-    squares.castle(kingTo, rook, rookTo);
+    squares.castle(kingTo, piRook, rookTo);
     bbSide_ -= Bb{kingFrom};
     bbSide_ -= Bb{rookFrom};
     bbSide_ += Bb{kingTo};
     bbSide_ += Bb{rookTo};
 
-    traits.clearPinner(rook);
-    setPinner(rook, SliderType{Rook}, rookTo);
+    traits.clearPinner(piRook);
+    setPinner(piRook, Rook, rookTo);
 
     updateMovedKing(kingTo);
-    assertOk(rook, Rook, rookTo);
+    assertOk(piRook, Rook, rookTo);
 }
 
-void PositionSide::setLeaperAttack(Pi pi, PieceType ty, Square sq) {
-    assertOk(pi, ty, sq);
-    assert (::isLeaper(*ty));
+void PositionSide::setLeaperAttack(Pi pi, Piece piece, Square sq) {
+    assertOk(pi, piece, sq);
+    assert (::isLeaper(*piece));
     assert (traits.isNone(pi) || traits.isPromotable(pi));
 
-    attacks_.set(pi, ::attacksFrom(ty, sq));
-    if (::attacksFrom(ty, sq).has(opKing)) {
+    attacks_.set(pi, ::attacksFrom(piece, sq));
+    if (::attacksFrom(piece, sq).has(opKing)) {
         traits.setChecker(pi);
     }
 }
 
-void PositionSide::setPinner(Pi pi, SliderType ty, Square sq) {
+void PositionSide::setPinner(Pi pi, Slider slider, Square sq) {
     assert (!traits.isPinner(pi));
 
-    if (::attacksFrom(ty, sq).has(opKing) && ::inBetween(opKing, sq).isAny()) {
+    if (::attacksFrom(slider, sq).has(opKing) && ::inBetween(opKing, sq).isAny()) {
         traits.setPinner(pi);
     }
 }
@@ -226,8 +224,8 @@ void PositionSide::setOpKing(Square king) {
     assert (traits.checkers().isNone()); // king should not be in check
 
     traits.clearPinners();
-    for (Pi pi : types.sliders()) {
-        if (::attacksFrom(typeOf(pi), sq(pi)).has(opKing)) {
+    for (Pi pi : sliders()) {
+        if (::attacksFrom(piece(pi), sq(pi)).has(opKing)) {
             traits.setPinner(pi);
         }
     }
@@ -240,7 +238,7 @@ void PositionSide::updateSliders(PiMask affectedSliders, Bb occupiedBb) {
     Hyperbola blockers{ occupiedBb };
 
     for (Pi pi : affectedSliders) {
-        Bb attack = blockers.attack(SliderType{*typeOf(pi)}, sq(pi));
+        Bb attack = blockers.attack(Slider{*piece(pi)}, sq(pi));
         attacks_.set(pi, attack);
 
         assert (!attack.has(opKing)); // king cannot be left in check
@@ -248,14 +246,14 @@ void PositionSide::updateSliders(PiMask affectedSliders, Bb occupiedBb) {
 }
 
 void PositionSide::updateSlidersCheckers(PiMask affectedSliders, Bb occupiedBb) {
-    assert (types.sliders().isNone(traits.checkers()));
+    assert (sliders().isNone(traits.checkers()));
     assert (affectedSliders.isAny());
 
     //TRICK: attacks calculated without opponent's king for implicit out of check king moves generation
     Hyperbola blockers{ occupiedBb - Bb{opKing} };
 
     for (Pi pi : affectedSliders) {
-        Bb attack = blockers.attack(SliderType{*typeOf(pi)}, sq(pi));
+        Bb attack = blockers.attack(Slider{*piece(pi)}, sq(pi));
         attacks_.set(pi, attack);
 
         if (attack.has(opKing)) {
@@ -302,20 +300,20 @@ bool PositionSide::isPinned(Bb occupied) const {
     return false;
 }
 
-bool PositionSide::dropValid(PieceType ty, Square to) {
+bool PositionSide::dropValid(Piece piece, Square to) {
     if (bbSide_.has(to)) {
         io::error("invalid fen: square already occupied");
         return false;
     }
     bbSide_ += Bb{to};
 
-    Pi pi = ty.is(King) ? Pi{TheKing} : PieceSet{any() | PiMask{Pi{TheKing}}}.piFirstVacant();
+    Pi pi{ piece.is(King) ? PiKing : PieceSet{any() | PiMask{PiKing}}.piFirstVacant() };
 
-    material_.drop(ty);
-    types.drop(pi, ty);
+    material_.drop(piece);
+    types.drop(pi, piece);
     squares.drop(pi, to);
 
-    if (ty.is(Pawn)) {
+    if (piece.is(Pawn)) {
         if (to.isOn(Rank1) || to.isOn(Rank8)) {
             io::error("invalid fen: pawn on impossible rank");
             return false;
@@ -325,7 +323,7 @@ bool PositionSide::dropValid(PieceType ty, Square to) {
         bbPawnAttacks_ = bbPawns_.pForwardDiag();
     }
 
-    assertOk(pi, ty, to);
+    assertOk(pi, piece, to);
     return true;
 }
 
@@ -335,10 +333,10 @@ bool PositionSide::setValidCastling(CastlingSide castlingSide) {
         return false;
     }
 
-    Square sqOuter{sqKing()};
-    for (Pi rook : types.any(Rook) & any(Rank1)) {
-        if (CastlingRules::castlingSide(sqOuter, sq(rook)).is(*castlingSide)) {
-            sqOuter = sq(rook);
+    Square sqOuter{ sqKing() };
+    for (Pi piRook : types.any(Rook) & any(Rank1)) {
+        if (CastlingRules::castlingSide(sqOuter, sq(piRook)).is(*castlingSide)) {
+            sqOuter = sq(piRook);
         }
     }
     if (sqOuter == sqKing()) {
@@ -346,13 +344,13 @@ bool PositionSide::setValidCastling(CastlingSide castlingSide) {
         return false;
     }
 
-    Pi rook{pi(sqOuter)};
-    if (isCastling(rook)) {
+    Pi piRook{ pi(sqOuter) };
+    if (isCastling(piRook)) {
         io::error("invalid fen castling: rook is already set castling");
         return false;
     }
 
-    traits.setCastling(rook);
+    traits.setCastling(piRook);
     return true;
 }
 
@@ -368,16 +366,16 @@ bool PositionSide::setValidCastling(File file) {
         return false;
     }
 
-    Pi rook{pi(rookFrom)};
-    if (!types.isRook(rook)) {
+    Pi piRook{ pi(rookFrom) };
+    if (!types.isRook(piRook)) {
         io::error("invalid fen castling: castling piece is not rook");
         return false;
     }
-    if (isCastling(rook)) {
+    if (isCastling(piRook)) {
         io::error("invalid fen castling: rook is already set castling");
         return false;
     }
 
-    traits.setCastling(rook);
+    traits.setCastling(piRook);
     return true;
 }

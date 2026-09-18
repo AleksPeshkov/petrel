@@ -221,10 +221,10 @@ class FenToBoard {
     };
     using Squares = std::set<Square, SquareImportance>;
 
-    array<Squares, Color, PieceType> pieces;
+    array<Squares, Color, Piece> coloredPieces;
     array<int, Color> pieceCount = {{0, 0}};
 
-    bool drop(Color, PieceType, Square);
+    bool drop(Color, Piece, Square);
 
 public:
     friend istream& read(istream&, FenToBoard&);
@@ -260,14 +260,14 @@ istream& read(istream& is, FenToBoard& board) {
             Color color{std::isupper(c) ? White : Black};
             c = static_cast<io::char_type>(std::tolower(c));
 
-            PieceType ty{Queen};
-            if (!ty.from_char(c)) {
+            Piece piece{Queen};
+            if (!piece.from_char(c)) {
                 io::fail_char(is);
                 io::error("invalid fen: invalid char");
                 break;
             }
 
-            if (!board.drop(color, ty, {file, rank})) {
+            if (!board.drop(color, piece, {file, rank})) {
                 io::fail_char(is);
                 break;
             }
@@ -307,7 +307,7 @@ istream& read(istream& is, FenToBoard& board) {
     return is;
 }
 
-bool FenToBoard::drop(Color color, PieceType ty, Square sq) {
+bool FenToBoard::drop(Color color, Piece piece, Square sq) {
     // the position representaion cannot hold more then 16 total pieces per color
     if (pieceCount[color] == Pi::size()) {
         io::error("invalid fen: too many total pieces");
@@ -315,26 +315,26 @@ bool FenToBoard::drop(Color color, PieceType ty, Square sq) {
     }
 
     // max one king per each color
-    if (ty.is(King) && !pieces[color][PieceType{King}].empty()) {
+    if (piece.is(King) && !coloredPieces[color][King].empty()) {
         io::error("invalid fen: too many kings");
         return false;
     }
 
     // illegal pawn location
-    if (ty.is(Pawn) && (sq.isOn(Rank1) || sq.isOn(Rank8))) {
+    if (piece.is(Pawn) && (sq.isOn(Rank1) || sq.isOn(Rank8))) {
         io::error("invalid fen: pawn on invalid rank");
         return false;
     }
 
     ++pieceCount[color];
-    pieces[color][ty].insert(color.is(White) ? sq : ~sq);
+    coloredPieces[color][piece].insert(color.is(White) ? sq : ~sq);
     return true;
 }
 
 bool FenToBoard::dropPieces(Position& position, Color colorToMove_) {
     // each side should have one king
     for (auto color : range<Color>()) {
-        if (pieces[color][PieceType{King}].empty()) {
+        if (coloredPieces[color][King].empty()) {
             io::error("invalid fen: king is missing");
             return false;
         }
@@ -345,13 +345,13 @@ bool FenToBoard::dropPieces(Position& position, Color colorToMove_) {
     for (auto color : range<Color>()) {
         Side side{colorToMove_.is(color) ? My : Op};
 
-        for (auto ty : range<PieceType>()) {
-            while (!pieces[color][ty].empty()) {
-                auto piece = pieces[color][ty].begin();
+        for (auto piece : range<Piece>()) {
+            while (!coloredPieces[color][piece].empty()) {
+                auto coloredPiece = coloredPieces[color][piece].begin();
 
-                if (!pos.dropValid(side, ty, *piece)) { return false; }
+                if (!pos.dropValid(side, piece, *coloredPiece)) { return false; }
 
-                pieces[color][ty].erase(piece);
+                coloredPieces[color][piece].erase(coloredPiece);
             }
         }
     }
@@ -379,13 +379,13 @@ public:
 
                 if (board.whitePieces.has(sq)) {
                     if (emptySqCount != 0) { os << emptySqCount; emptySqCount = 0; }
-                    os << static_cast<io::char_type>(std::toupper( PieceType{board.whitePieces.typeAt(sq)}.to_char() ));
+                    os << static_cast<io::char_type>(std::toupper( board.whitePieces.pieceAt(sq).to_char() ));
                     continue;
                 }
 
                 if (board.blackPieces.has(~sq)) {
                     if (emptySqCount != 0) { os << emptySqCount; emptySqCount = 0; }
-                    os << board.blackPieces.typeAt(~sq);
+                    os << board.blackPieces.pieceAt(~sq);
                     continue;
                 }
 
@@ -491,7 +491,7 @@ ostream& move(ostream& os, Move move, Color colorToMove, ChessVariant chessVaria
     if (from.isOn(Rank7)) {
         // the type of a promoted pawn piece encoded in place of move to's rank
         uciTo = {to.file(), isWhite ? Rank8 : Rank1};
-        os << uciFrom << uciTo << PromoType{::promoTypeFrom(to.rank())};
+        os << uciFrom << uciTo << ::officerFrom(to.rank());
         return os;
     }
 
@@ -553,10 +553,10 @@ istream& UciPosition::readMove(istream& is, Square& from, Square& to) const {
     // convert special moves (castling, promotion, ep) to the internal move format
     if (MY.isPawn(from)) {
         if (from.isOn(Rank7)) {
-            PromoType promo{Queen};
-            is >> promo;
+            Officer promoted{Queen}; // default
+            is >> promoted;
             is.clear(); // promotion piece is optional
-            to = {to.file(), ::rankOf(promo)};
+            to = {to.file(), ::rankOf(promoted)};
             return is;
         }
 

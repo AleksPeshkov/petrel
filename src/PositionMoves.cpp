@@ -31,7 +31,7 @@ template <Side::_t My>
 void PositionMoves::generateLegalKingMoves() {
     //TRICK: our attacks do not hide under attacked king shadow
     Bb kingMoves = ::attacksFrom(King, MY.sqKing()) % (MY.bbSide() | bbAttacked());
-    moves_.set(Pi{TheKing}, kingMoves);
+    moves_.set(PiKing, kingMoves);
 }
 
 template <Side::_t My>
@@ -86,7 +86,7 @@ void PositionMoves::excludePinnedMoves(PiMask opPinners) {
     for (Pi pinner : opPinners) {
         Square pinFrom{~OP.sq(pinner)};
 
-        assert (::attacksFrom(OP.typeOf(pinner), pinFrom).has(MY.sqKing()));
+        assert (::attacksFrom(OP.piece(pinner), pinFrom).has(MY.sqKing()));
 
         Bb pinLine = ::inBetween(MY.sqKing(), pinFrom);
         Bb occupiedPinLine = pinLine & OCCUPIED;

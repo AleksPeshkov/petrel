@@ -329,8 +329,8 @@ enum castling_side_enum { KingSide, QueenSide };
 template <> struct CharMap<castling_side_enum> { static constexpr io::czstring The_string = "kq"; };
 struct CastlingSide : IndexChar<CastlingSide, 2, castling_side_enum> { using IndexChar::IndexChar; };
 
-enum piece_index_enum : u8_t { TheKing }; // king index is always 0
-struct Pi : Index<Pi, 16, piece_index_enum> { using Index::Index; };
+enum piece_index_enum : u8_t { PiKing = 0 }; // king index is always 0
+struct Pi : Index<Pi, 16, piece_index_enum> { constexpr Pi (_t pi) : Index{pi} {} };
 
 enum piece_type_enum {
     Queen = 0,
@@ -343,30 +343,36 @@ enum piece_type_enum {
 template <> struct CharMap<piece_type_enum> { static constexpr io::czstring The_string = "qrbnpk"; };
 
 // Queen, Rook, Bishop
-struct SliderType : Index<SliderType, 3, piece_type_enum> { using Index::Index; };
-
-// Queen, Rook, Bishop, Knight
-struct PromoType : IndexChar<PromoType, 4, piece_type_enum> { using IndexChar::IndexChar; };
-
- // Queen, Rook, Bishop, Knight, Pawn
-struct NonKingType : Index<NonKingType, 5, piece_type_enum> { using Index::Index; };
-
-// Queen, Rook, Bishop, Knight, Pawn, King
-struct PieceType : IndexChar<PieceType, 6, piece_type_enum> {
-    constexpr PieceType (PieceType::_t ty) : IndexChar{ty} {}
-    constexpr PieceType (SliderType ty) : IndexChar{*ty} {}
-    constexpr PieceType (PromoType ty) : IndexChar{*ty} {}
-    constexpr PieceType (NonKingType ty) : IndexChar{*ty} {}
+struct Slider : Index<Slider, 3, piece_type_enum> {
+    constexpr Slider (_t slider) : Index{slider} {}
 };
 
-constexpr bool isSlider(piece_type_enum ty) { return ty < Knight; } // Queen, Rook, Bishop
-constexpr bool isLeaper(piece_type_enum ty) { return ty >= Knight; } // Knight, Pawn, King
+// Queen, Rook, Bishop, Knight
+struct Officer : IndexChar<Officer, 4, piece_type_enum> {
+    constexpr Officer (_t officer) : IndexChar{officer} {}
+};
+
+ // Queen, Rook, Bishop, Knight, Pawn
+struct NonKingPiece : Index<NonKingPiece, 5, piece_type_enum> {
+    constexpr NonKingPiece (_t nonKing) : Index{nonKing} {}
+};
+
+// Queen, Rook, Bishop, Knight, Pawn, King
+struct Piece : IndexChar<Piece, 6, piece_type_enum> {
+    constexpr Piece (_t piece_type) : IndexChar{piece_type} {}
+    constexpr Piece (Slider slider) : IndexChar{*slider} {}
+    constexpr Piece (Officer officer) : IndexChar{*officer} {}
+    constexpr Piece (NonKingPiece nonKing) : IndexChar{*nonKing} {}
+};
+
+constexpr bool isSlider(piece_type_enum piece_type) { return piece_type < Knight; } // Queen, Rook, Bishop
+constexpr bool isLeaper(piece_type_enum piece_type) { return piece_type >= Knight; } // Knight, Pawn, King
 
 // encoding of the promoted piece type inside "to" square
-constexpr Rank rankOf(PromoType ty) { return static_cast<Rank::_t>(*ty); }
+constexpr Rank rankOf(Officer officer) { return static_cast<Rank::_t>(*officer); }
 
 // decoding promoted piece type from move destination square rank
-constexpr PromoType promoTypeFrom(Rank rank) { return PromoType{static_cast<PromoType::_t>(*rank)}; }
+constexpr Officer officerFrom(Rank rank) { return Officer{static_cast<Officer::_t>(*rank)}; }
 
 // continue or stop search
 enum class ReturnStatus {
@@ -490,11 +496,11 @@ public:
     enum zobrist_index_enum { Castling = 6, EnPassant = 7 };
     struct Index : ::Index<Index, 8> {
         using Base = ::Index<Index, 8>;
-        constexpr Index (PieceType::_t ty) : Base{ty} {}
-        constexpr Index (zobrist_index_enum ty) : Base{ty} {}
-        constexpr Index (PieceType ty) : Base{*ty} {}
-        constexpr Index (NonKingType ty) : Base{*ty} {}
-        constexpr Index (PromoType ty) : Base{*ty} {}
+        constexpr Index (zobrist_index_enum zi) : Base{zi} {}
+        constexpr Index (Piece::_t piece_type) : Base{piece_type} {}
+        constexpr Index (Piece piece) : Index{*piece} {}
+        constexpr Index (NonKingPiece nonKing) : Index{*nonKing} {}
+        constexpr Index (Officer officer) : Index{*officer} {}
     };
 
 private:
@@ -512,7 +518,7 @@ private:
         ZEnPassant = ::rotateleft(ZPawn, H4), // H4 => H8, en passant pawn encoded as phantom pawn on rank8
     };
 
-    static constexpr _t zKey[] = {
+    static constexpr _t zIndex[] = {
         ZQueen, ZRook, ZBishop, ZKnight, ZPawn, ZKing, ZCastling, ZEnPassant
     };
 
@@ -522,7 +528,7 @@ protected:
 
 public:
     constexpr Z () : v_{0} {}
-    constexpr Z(Index ty, Square sq) : v_{::rotateleft(zKey[+ty], +sq)} {}
+    constexpr Z(Index zi, Square sq) : v_{::rotateleft(zIndex[+zi], +sq)} {}
 
     constexpr _t operator + () const { return v_; }
     constexpr Z operator ~ () const { return Z{::byteswap(v_)}; }

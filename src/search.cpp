@@ -425,7 +425,7 @@ ReturnStatus Node::search() {
 
             assert (OP.attackersTo(~from).isAny());
 
-            if (OP.attackersTo(~from).isNone(OP.lessOrEqualValue(MY.typeOf(pi)))) {
+            if (OP.attackersTo(~from).isNone(OP.lessOrEqualValue(MY.piece(pi)))) {
                 // attacked by more valuable attacker
 
                 if (MY.bbPawnAttacks().has(from) || safeForMe(from)) {
@@ -466,7 +466,7 @@ ReturnStatus Node::search() {
 
         // king quiet moves (always safe), castling is a rook move
         {
-            Pi pi{TheKing};
+            Pi pi{PiKing};
             Square from{MY.sqKing()};
             for (Square to : bbMovesOf(pi)) {
                 RETURN_CUTOFF (searchMove(from, to, 3_ply));
@@ -560,9 +560,10 @@ ReturnStatus Node::goodPawnsMovesTo(Bb target, Ply R) {
 }
 
 ReturnStatus Node::goodNonCaptures(Pi pi, Bb bbMoves, Ply R) {
-    PieceType ty = MY.typeOf(pi);
-    assert (!ty.is(Pawn));
-    PiMask opLessValue = OP.lessValue(ty);
+    Piece piece{ MY.piece(pi) };
+    assert (!piece.is(Pawn));
+    PiMask opLessValue{ OP.lessValue(piece) };
+
     Square from{MY.sq(pi)};
     for (Square to : bbMoves) {
         assert (!OP.bbPawnAttacks().has(~to));
@@ -645,7 +646,7 @@ ReturnStatus Node::goodCaptures(PiMask victims) {
         //TODO: check if defending pawn is pinned and cannot recapture
         //TODO: try killer heuristics for uncertain and bad captures
         if (OP.bbPawnAttacks().has(~to) || !safeForMe(to)) {
-            attackers &= MY.lessOrEqualValue(OP.typeOf(victim));
+            attackers &= MY.lessOrEqualValue(OP.piece(victim));
         }
 
         while (attackers.isAny()) {
