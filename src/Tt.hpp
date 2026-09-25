@@ -146,12 +146,12 @@ struct TtRecord;
 // 8 byte
 class TtEntry {
     enum {
-        ShiftEval  = 0,
+        ShiftDraft = 0,
+        ShiftAge   = ShiftDraft + Ply::bit_width(),
+        ShiftEval  = ShiftAge   + TtAge::bit_width(),
         ShiftScore = ShiftEval  + Score::bit_width(),
         ShiftBound = ShiftScore + Score::bit_width(),
-        ShiftAge   = ShiftBound + Bound::bit_width(),
-        ShiftDraft = ShiftAge   + TtAge::bit_width(),
-        ShiftMove  = ShiftDraft + Ply::bit_width(),
+        ShiftMove  = ShiftBound + Bound::bit_width(),
         ShiftZ     = ShiftMove  + TtMove::bit_width(), // total size of all data fields
     };
 
@@ -161,11 +161,11 @@ class TtEntry {
     union {
         _t v_;
         struct PACKED {
+            Ply::_t   draft_ :Ply::bit_width();
+            TtAge::_t age_   :TtAge::bit_width();
             Score::_t eval_  :Score::bit_width();
             Score::_t score_ :Score::bit_width();
             Bound::_t bound_ :Bound::bit_width();
-            TtAge::_t age_   :TtAge::bit_width();
-            Ply::_t   draft_ :Ply::bit_width();
             unsigned  zmove_ :TtMove::bit_width();
             Z::_t z_ : (64 - ShiftZ); // remaining bits
         } u;
@@ -184,20 +184,21 @@ public:
     constexpr TtEntry (Z z,
         Eval _eval,
         Score _score,
+        Ply ply,
         Bound _bound,
         Ply _draft,
         TtMove _ttMove
     ) : v_{
         (((static_cast<_t>(+_ttMove) << ShiftMove) ^ +z) & MoveZMask)
         | _eval.pack<_t>(ShiftEval)
-        | _score.pack<_t>(ShiftScore)
+        | _score.tt(ply).pack<_t>(ShiftScore)
         | _bound.pack<_t>(ShiftBound)
         | _draft.pack<_t>(ShiftDraft)
         | the_ttMeta.age().pack<_t>(ShiftAge)
     } {
         static_assert (sizeof(TtEntry) == sizeof(u64_t));
 
-        assert (score() == _score);
+        assert (score(0_ply) == _score.tt(ply));
         assert (bound().is(_bound));
         assert (draft() == _draft);
         assert (the_ttMeta.age().isSame(age()));
@@ -207,65 +208,58 @@ public:
 
     constexpr bool isNone() const { return v_ == 0; }
     constexpr bool isAny() const { return !isNone(); }
+
     constexpr bool operator == (Z z) const { return (v_ & ZMask) == (z & ZMask); }
 
+    // replacement weight, the higher the more valuable entry
+    constexpr int weight() const { return (the_ttMeta.age().isFresh(age()) << Ply::bit_width()) | +draft(); }
+
     constexpr Eval eval() const { return Eval::unpack(v_, ShiftEval); }
-    constexpr Score score() const { return Score::unpack(v_, ShiftScore); }
+    constexpr Score score(Ply ply) const { return Score::unpack(v_, ShiftScore).fromTt(ply); }
     constexpr Bound bound() const { return Bound::unpack(v_, ShiftBound); }
     constexpr TtAge age() const { return TtAge::unpack(v_, ShiftAge); }
     constexpr Ply draft() const { return Ply::unpack(v_, ShiftDraft); }
     constexpr TtMove ttMove(Z z) const { return TtMove::unpack(v_ ^ +z, ShiftMove); }
 
-    void refresh(TtEntry* tt) {
+    void refresh(TtEntry* p_ttEntry) {
         auto metaAge = the_ttMeta.age();
         if (!metaAge.isSame(age())) {
             v_ ^= age().pack<_t>(ShiftAge); // clear previous
             v_ |= metaAge.pack<_t>(ShiftAge); // set new value
-            write(tt);
+            write(p_ttEntry);
         }
     }
 
-    static TtEntry read(TtEntry* tt) {
+    static TtEntry read(TtEntry* p_ttEntry) {
         ++the_ttMeta.reads;
-        return std::bit_cast<TtEntry>(std::bit_cast<std::atomic<_t>*>(tt)->load(std::memory_order_relaxed));
+        return std::bit_cast<TtEntry>(std::bit_cast<std::atomic<_t>*>(p_ttEntry)->load(std::memory_order_relaxed));
     }
 
-    void write(TtEntry* tt) const {
-        std::bit_cast<std::atomic<_t>*>(tt)->store(this->v_, std::memory_order_relaxed);
+    void write(TtEntry* p_ttEntry) const {
+        std::bit_cast<std::atomic<_t>*>(p_ttEntry)->store(this->v_, std::memory_order_relaxed);
         ++the_ttMeta.writes;
     }
 
-    static constexpr TtRecord probe(TtEntry* tt, Z z);
+    static constexpr TtRecord probe(TtEntry* p_ttEntry, Z z);
 };
 
-struct TtRecord { TtEntry ttEntry; TtEntry* tt; bool ttHit; };
-constexpr TtRecord TtEntry::probe(TtEntry* tt, Z z) {
-    auto ttEntry = TtEntry::read(tt);
-    if (ttEntry == z) { return {ttEntry, tt, true}; }
+struct TtRecord { TtEntry ttEntry; TtEntry* p_ttEntry; bool ttHit; };
+constexpr TtRecord TtEntry::probe(TtEntry* p_ttEntry, Z z) {
+    // direct entry
+    auto ttEntry = read(p_ttEntry);
+    if (ttEntry == z) { return {ttEntry, p_ttEntry, true}; }
 
-    auto tt2 = std::bit_cast<TtEntry*>(std::bit_cast<std::uintptr_t>(tt) ^ sizeof(TtEntry));
-    auto ttEntry2 = TtEntry::read(tt2);
-    if (ttEntry2 == z) { return {ttEntry2, tt2, true}; }
+    // other entry
+    auto p_ttEntry2 = std::bit_cast<TtEntry*>(std::bit_cast<std::uintptr_t>(p_ttEntry) ^ sizeof(TtEntry));
+    auto ttEntry2 = read(p_ttEntry2);
+    if (ttEntry2 == z) { return {ttEntry2, p_ttEntry2, true}; }
 
-    // overwrite the only non fresh entry
+    // overwrite the only non fresh entry or shallower or direct
     //TRICK: zeroed entry is never fresh
-    bool f1 = the_ttMeta.age().isFresh(ttEntry.age());
-    bool f2 = the_ttMeta.age().isFresh(ttEntry2.age());
-
-    // preserve fresh
-    if (f1 != f2) {
-        if (f2) {
-            return {ttEntry, tt, false};
-        } else {
-            return {ttEntry2, tt2, false};
-        }
-    }
-
-    // preserve deeper or other
-    if (ttEntry.draft() <= ttEntry2.draft()) {
-        return {ttEntry, tt, false};
+    if (ttEntry.weight() <= ttEntry2.weight()) {
+        return {ttEntry, p_ttEntry, false};
     } else {
-        return {ttEntry2, tt2, false};
+        return {ttEntry2, p_ttEntry2, false};
     }
 }
 
