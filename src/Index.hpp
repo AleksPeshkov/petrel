@@ -166,11 +166,10 @@ struct ChessVariant : Index<ChessVariant, 2, chess_variant_enum> { constexpr Che
 enum piece_index_enum : u8_t { PiKing = 0 }; // king index is always 0
 struct Pi : Index<Pi, 16, piece_index_enum> { constexpr Pi (_t pi) : Index{pi} {} };
 
-enum file_enum { FileH, FileG, FileF, FileE, FileD, FileC, FileB, FileA, };
+enum file_enum { FileA, FileB, FileC, FileD, FileE, FileF, FileG, FileH, };
 struct File : Index<File, 8, file_enum> {
-    static constexpr std::string_view chars = "hgfedcba";
+    static constexpr std::string_view chars = "abcdefgh";
     constexpr File (_t file) : Index{file} {}
-    static constexpr auto a_to_h() { return ::range<File>() | std::views::reverse; }
 };
 
 enum rank_enum { Rank8, Rank7, Rank6, Rank5, Rank4, Rank3, Rank2, Rank1, };
@@ -186,14 +185,14 @@ struct Direction : Index<Direction, 4, direction_enum> {
 };
 
 enum square_enum : u8_t {
-    H8, G8, F8, E8, D8, C8, B8, A8,
-    H7, G7, F7, E7, D7, C7, B7, A7,
-    H6, G6, F6, E6, D6, C6, B6, A6,
-    H5, G5, F5, E5, D5, C5, B5, A5,
-    H4, G4, F4, E4, D4, C4, B4, A4,
-    H3, G3, F3, E3, D3, C3, B3, A3,
-    H2, G2, F2, E2, D2, C2, B2, A2,
-    H1, G1, F1, E1, D1, C1, B1, A1,
+    A8, B8, C8, D8, E8, F8, G8, H8,
+    A7, B7, C7, D7, E7, F7, G7, H7,
+    A6, B6, C6, D6, E6, F6, G6, H6,
+    A5, B5, C5, D5, E5, F5, G5, H5,
+    A4, B4, C4, D4, E4, F4, G4, H4,
+    A3, B3, C3, D3, E3, F3, G3, H3,
+    A2, B2, C2, D2, E2, F2, G2, H2,
+    A1, B1, C1, D1, E1, F1, G1, H1,
 };
 
 class Bb;
@@ -219,7 +218,7 @@ public:
     constexpr Square mirror() const { return *this ^ static_cast<_t>(7); }
 
     // king dependant horizontal mirror mask
-    constexpr Square mirrorMask() const { return static_cast<_t>(file() < FileD ? 0 : 7); }
+    constexpr Square mirrorMask() const { return static_cast<_t>(file() < FileE ? 7 : 0); }
 
     /// move pawn forward
     constexpr Square forward() const { return static_cast<_t>(v_ + A8 - A7); }
@@ -363,7 +362,7 @@ static_assert (sizeof(TtMove) == sizeof(u16_t));
 // Castling encoded as the castling rook moves over own king source square.
 // Pawn promotion piece type encoded in place of destination square rank.
 // En passant capture encoded as the pawn moves over captured pawn square.
-// Null move is encoded as 0 {H8H8}
+// Null move is encoded as 0 {A8A8}
 class Move {
     enum { ShiftTo = 0, ShiftFrom = ShiftTo + Square::bit_width(), ShiftKiller = ShiftFrom + Square::bit_width(), ShiftType = ShiftKiller + 1};
     using _t = u16_t;
@@ -431,7 +430,7 @@ private:
         ZPawn   = U64(0x0314'727e'e966'd5e1),
         ZKing   = U64(0x031f'ab2e'768a'4de1),
         ZCastling = ZRook ^ ZPawn, // rook with castling right encoded as pawn on rank1
-        ZEnPassant = ::rotateleft(ZPawn, H4), // H4 => H8, en passant pawn encoded as phantom pawn on rank8
+        ZEnPassant = ::rotateleft(ZPawn, A4), // A4 => A8, en passant pawn encoded as pawn on rank8
     };
 
     static constexpr _t zIndex[] = {

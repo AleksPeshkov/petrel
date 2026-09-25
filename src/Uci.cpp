@@ -262,7 +262,7 @@ class FenToBoard {
             else {
                 // FileD > FileE > FileC > FileF > FileB > FileG > FileA > FileH
                 // order gains a few Elo
-                constexpr array<int, File> order{7, 5, 3, 1, 0, 2, 4, 6};
+                constexpr array<int, File> order{6, 4, 2, 0, 1, 3, 5, 7};
                 return order[sq1.file()] < order[sq2.file()];
             }
         }
@@ -302,7 +302,7 @@ istream& read(istream& is, FenToBoard& board) {
                 break;
             }
 
-            File file{static_cast<File::_t>( filePos^7 )};
+            File file{static_cast<File::_t>( filePos )};
             Rank rank{static_cast<Rank::_t>( rankPos )};
 
             Color color{io::isupper(c) ? White : Black};
@@ -424,7 +424,7 @@ ostream& operator << (ostream& os, Bb bb) {
     os << "    a b c d e f g h\n";
     for (auto rank : range<Rank>()) {
         os << rank << " |";
-        for (auto file : File::a_to_h()) {
+        for (auto file : range<File>()) {
             Square sq{file, rank};
             os << " " << (bb.has(sq) ? 'x'  : '.');
         }
@@ -489,7 +489,7 @@ public:
         for (auto rank : range<Rank>()) {
             int emptySqCount = 0;
 
-            for (auto file : File::a_to_h()) {
+            for (auto file : range<File>()) {
                 Square sq{file, rank};
 
                 if (board.whitePieces.has(sq)) {

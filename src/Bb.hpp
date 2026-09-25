@@ -31,8 +31,8 @@ public:
 
     constexpr Bb forward() const { return *this >> 8u; }
     constexpr Bb backward() const { return *this << 8u; }
-    constexpr Bb forwardDiag() const { return (*this % Bb{FileH} >> 9u) | (*this % Bb{FileA} >> 7u); }
-    constexpr Bb backwardDiag() const { return (*this % Bb{FileH} << 7u) | (*this % Bb{FileA} << 9u); }
+    constexpr Bb forwardDiag() const { return (*this % Bb{FileA} >> 9u) | (*this % Bb{FileH} >> 7u); }
+    constexpr Bb backwardDiag() const { return (*this % Bb{FileA} << 7u) | (*this % Bb{FileH} << 9u); }
 
     // bidirectional signed rank shift
     constexpr Bb shiftRank(signed r) const { return Bb{ r >= 0 ? (v_ << 8*r) : (v_ >> -8*r) }; }
@@ -181,7 +181,7 @@ public:
     }
 
     static constexpr CastlingSide castlingSide(Square king, Square rook) {
-        return CastlingSide{rook < king ? KingSide : QueenSide};
+        return CastlingSide{rook < king ? QueenSide : KingSide};
     }
 
     static constexpr Square castlingKingTo(Square king, Square rook) {
