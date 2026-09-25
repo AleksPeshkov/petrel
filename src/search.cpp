@@ -283,7 +283,7 @@ ReturnStatus Node::search() {
             bestMove = toMove(ttMove);
         }
 
-        Score ttScore = ttEntry.score().fromPly(ply);
+        Score ttScore = ttEntry.score(ply);
         if (ttScore.isNone()) [[unlikely]] {
             //io::error("prevented TT collision due invalid mate score");
             bestMove = {};
@@ -729,7 +729,7 @@ void Node::saveNode() {
     assert ((inCheck() && eval.isNone()) || (!inCheck() && eval.isEval() /*&& eval == evaluate()*/));
     assert (score.isOk(ply));
 
-    TtEntry{ z(), eval, score.toPly(ply), bound, depth, bestMove.ttMove() }.write(tt);
+    TtEntry{ z(), ply, score, bound, depth, bestMove.ttMove(), eval }.write(tt);
 }
 
 void Node::saveHistory() {
