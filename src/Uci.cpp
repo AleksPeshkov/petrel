@@ -1318,12 +1318,7 @@ void Uci::setPositionMoves() {
         if (!ttMove) { break; }
         if (!position_.isPossibleMove(ttMove.from(), ttMove.to())) { break; }
 
-        Score score{};
-        if (ttEntry.bound().is(ExactBound)) {
-            score = ttEntry.score();
-        }
-
-        pv.set(position_.toMove(ttMove), score);
+        pv.set(position_.toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score(0_ply) : Score{});
         return;
     } while (false);
 
@@ -1348,8 +1343,8 @@ void Uci::savePv() {
         assert (pos.isPossibleMove(move));
         auto eval = pos.inCheck() ? Score{} : pos.evaluate();
 
-        TtEntry ttEntry{ pos.z(), eval, score.tt(ply), ExactBound, depth, move.ttMove() };
-        ttEntry.write( the_tt.addr<TtEntry>(pos.z()) );
+        auto tt = the_tt.addr<TtEntry>(pos.z());
+        TtEntry{ pos.z(), ply, score, ExactBound, depth, move.ttMove(), eval }.write(tt);
 
         pos.makeMove(move.from(), move.to());
         score = -score;
