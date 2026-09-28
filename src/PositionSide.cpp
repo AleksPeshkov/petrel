@@ -76,11 +76,8 @@ void PositionSide::setLeaperAttacks() {
     }
 }
 
-void PositionSide::capture(Square from) {
+void PositionSide::capture(NonKingPiece nonKing, Square from) {
     Pi pi{ this->pi(from) };
-    NonKingPiece nonKing{*piece(pi)};
-    assert (!nonKing.is(King));
-
     assertOk(pi, nonKing, from);
 
     bbSide_ -= Bb{from};
@@ -106,8 +103,9 @@ void PositionSide::hop(Pi pi, Square from, Square to) {
 
 // simple non king, non pawn move
 void PositionSide::hop(Pi pi, Officer officer, Square from, Square to) {
-    hop(pi, from, to);
+    assertOk(pi, officer, from);
 
+    hop(pi, from, to);
     if (officer.is(Knight)) {
         assert (!traits.has(pi)); // nothing to clear or already cleared
         setLeaperAttack(pi, Knight, to);
@@ -120,8 +118,9 @@ void PositionSide::hop(Pi pi, Officer officer, Square from, Square to) {
     assertOk(pi, officer, to);
 }
 
-void PositionSide::pawnHop(Square from, Square to) {
-    Pi pawn{pi(from)};
+void PositionSide::pawnHop(Pi pawn, Square from, Square to) {
+    assertOk(pawn, Pawn, from);
+
     hop(pawn, from, to);
     bbPawns_ = bbPawns_.hop(from, to);
     bbPawnAttacks_ = bbPawns_.forwardDiag();
@@ -134,12 +133,11 @@ void PositionSide::pawnHop(Square from, Square to) {
     assertOk(pawn, Pawn, to);
 }
 
-Pi PositionSide::piPromoted(Square from, Officer officer, Square to) {
-    Pi pawn{ pi(from) };
+Pi PositionSide::promote(Pi pawn, Square from, Officer officer, Square to) {
+    assertOk(pawn, Pawn, from);
     assert (from.isOn(Rank7));
     assert (to.isOn(Rank8));
     assert (traits.isPromotable(pawn));
-    assertOk(pawn, Pawn, from);
 
     bbSide_ = bbSide_.hop(from, to);
     material_.promote(officer);
