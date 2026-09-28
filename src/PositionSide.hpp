@@ -152,9 +152,10 @@ public:
     void hop(Pi, Square, Square);
     void hop(Pi, Officer, Square, Square);
     void pawnHop(Square, Square);
+    [[nodiscard]] Pi piPromoted(Square, Officer, Square);
+
     void castle(Square kingFrom, Square kingTo, Pi piRook, Square rookFrom, Square rookTo);
-    Pi piPromoted(Square, Officer, Square);
-    void capture(Square);
+    void capture(NonKingPiece, Square);
     void updateMovedKing(Square);
 
     void setEnPassantVictim(Square);
