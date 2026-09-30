@@ -26,8 +26,8 @@ public:
 
     Move firstRootMove() const;
 
-    constexpr Side sideOf(Color::_t color) const { return colorToMove_.is(color) ? My : Op; }
-    constexpr Color colorToMove(Ply ply = 0_ply) const { return Color{ ::distance(colorToMove_, ply) }; }
+    constexpr Side sideOf(Color color) const { return colorToMove_.is(color) ? My : Op; }
+    constexpr Color colorToMove(Ply ply = 0_ply) const { return colorToMove_.ply(ply); }
     constexpr auto fullMoveNumber(Ply ply = 0_ply) const { return fullMoveNumber_ + (+ply + +colorToMove_) / 2; }
 };
 
