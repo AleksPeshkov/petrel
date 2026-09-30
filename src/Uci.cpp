@@ -200,7 +200,7 @@ istream& operator >> (istream& is, Square& sq) {
 
     if (!is) { return io::fail_pos(is, before); }
 
-    sq = Square{file, rank};
+    sq = {file, rank};
     return is;
 }
 
@@ -267,7 +267,7 @@ istream& read(istream& is, FenToBoard& board) {
                 break;
             }
 
-            if (!board.drop(color, ty, Square{file, rank})) {
+            if (!board.drop(color, ty, {file, rank})) {
                 io::fail_char(is);
                 break;
             }
@@ -403,7 +403,7 @@ public:
 class CastlingToFen {
     std::set<io::char_type> castlingSet;
 
-    void insert(const PositionSide& positionSide, Color::_t color, ChessVariant chessVariant) {
+    void insert(const PositionSide& positionSide, Color color, ChessVariant chessVariant) {
         for (Pi pi : positionSide.castlingRooks()) {
             io::char_type castlingSymbol{};
 
@@ -418,7 +418,7 @@ class CastlingToFen {
                     break;
             }
 
-            if (color == White) { castlingSymbol = static_cast<io::char_type>(std::toupper(castlingSymbol)); }
+            if (color.is(White)) { castlingSymbol = static_cast<io::char_type>(std::toupper(castlingSymbol)); }
             castlingSet.insert(castlingSymbol);
         }
     }
@@ -490,7 +490,7 @@ ostream& move(ostream& os, Move move, Color colorToMove, ChessVariant chessVaria
     // pawn promotion
     if (from.isOn(Rank7)) {
         // the type of a promoted pawn piece encoded in place of move to's rank
-        uciTo = Square{to.file(), isWhite ? Rank8 : Rank1};
+        uciTo = {to.file(), isWhite ? Rank8 : Rank1};
         os << uciFrom << uciTo << PromoType{::promoTypeFrom(to.rank())};
         return os;
     }
@@ -507,8 +507,8 @@ ostream& move(ostream& os, Move move, Color colorToMove, ChessVariant chessVaria
         // castling move internally encoded as the rook captures own king
 
         if (chessVariant.is(Orthodox)) {
-            if (from.isOn(FileA)) { os << uciTo << Square{File{FileC}, uciFrom.rank()}; return os; }
-            if (from.isOn(FileH)) { os << uciTo << Square{File{FileG}, uciFrom.rank()}; return os; }
+            if (from.isOn(FileA)) { os << uciTo << Square{FileC, uciFrom.rank()}; return os; }
+            if (from.isOn(FileH)) { os << uciTo << Square{FileG, uciFrom.rank()}; return os; }
         }
 
         // Chess960:
@@ -556,12 +556,12 @@ istream& UciPosition::readMove(istream& is, Square& from, Square& to) const {
             PromoType promo{Queen};
             is >> promo;
             is.clear(); // promotion piece is optional
-            to = Square{to.file(), ::rankOf(promo)};
+            to = {to.file(), ::rankOf(promo)};
             return is;
         }
 
         if (from.isOn(Rank5) && OP.hasEnPassant() && OP.fileEnPassant().is(to.file())) {
-            to = Square{to.file(), Rank5};
+            to = {to.file(), Rank5};
             return is;
         }
 
@@ -577,15 +577,15 @@ istream& UciPosition::readMove(istream& is, Square& from, Square& to) const {
             return is;
         }
         if (from.is(E1) && to.is(G1)) {
-            if (!MY.has(Square{H1}) || !MY.isCastling(Square{H1})) { return io::fail_pos(is, before); }
+            if (!MY.has(H1) || !MY.isCastling(H1)) { return io::fail_pos(is, before); }
 
-            from = Square{H1}; to = Square{E1};
+            from = H1; to = E1;
             return is;
         }
         if (from.is(E1) && to.is(C1)) {
-            if (!MY.has(Square{A1}) || !MY.isCastling(Square{A1})) { return io::fail_pos(is, before); }
+            if (!MY.has(A1) || !MY.isCastling(A1)) { return io::fail_pos(is, before); }
 
-            from = Square{A1}; to = Square{E1};
+            from = A1; to = E1;
             return is;
         }
         // else is normal king move
@@ -1046,8 +1046,8 @@ void Uci::setoption() {
     if (consume("UCI_Chess960")) {
         consume("value");
 
-        if (consume("true"))  { chessVariant_ = ChessVariant{Chess960}; return; }
-        if (consume("false")) { chessVariant_ = ChessVariant{Orthodox}; return; }
+        if (consume("true"))  { chessVariant_ = Chess960; return; }
+        if (consume("false")) { chessVariant_ = Orthodox; return; }
 
         io::fail_rewind(inputLine);
         return;
@@ -1298,9 +1298,6 @@ void Uci::go() {
 }
 
 void UciLimits::readGo(istream& is) {
-    constexpr Color w{White};
-    constexpr Color b{Black};
-
     time = {0ms, 0ms}; // `wtime`/`btime`
     inc = {0ms, 0ms}; // `winc`/`binc`
     movetime = {0ms};
@@ -1311,10 +1308,10 @@ void UciLimits::readGo(istream& is) {
     infinite = false;
 
     while (is >> std::ws, !is.eof()) {
-        if      (io::consume(is, "wtime"))    { is >> time[w]; }
-        else if (io::consume(is, "btime"))    { is >> time[b]; }
-        else if (io::consume(is, "winc"))     { is >> inc[w]; }
-        else if (io::consume(is, "binc"))     { is >> inc[b]; }
+        if      (io::consume(is, "wtime"))    { is >> time[White]; }
+        else if (io::consume(is, "btime"))    { is >> time[Black]; }
+        else if (io::consume(is, "winc"))     { is >> inc[White]; }
+        else if (io::consume(is, "binc"))     { is >> inc[Black]; }
         else if (io::consume(is, "movetime")) { is >> movetime; }
         else if (io::consume(is, "nodes"))    { is >> nodes; }
         else if (io::consume(is, "movestogo")){ is >> movestogo; if (movestogo < 0) { movestogo = 0; } }
