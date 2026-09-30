@@ -173,7 +173,7 @@ public:
 
 enum file_enum { FileH, FileG, FileF, FileE, FileD, FileC, FileB, FileA, };
 struct File : Index<File, 8, file_enum> {
-    using Index::Index;
+    constexpr File (File::_t file = FileA) : Index{file} {}
 
     constexpr io::char_type to_char() const { return static_cast<io::char_type>('h' - v_); }
     friend ostream& operator << (ostream& os, File file) { return os << file.to_char(); }
@@ -198,9 +198,9 @@ struct File : Index<File, 8, file_enum> {
 
 enum rank_enum { Rank8, Rank7, Rank6, Rank5, Rank4, Rank3, Rank2, Rank1, };
 struct Rank : Index<Rank, 8, rank_enum> {
-    using Index::Index;
+    constexpr Rank (Rank::_t rank = Rank1) : Index{rank} {}
 
-    constexpr Rank forward() const { return Rank{static_cast<Rank::_t>(v_ + Rank2 - Rank1)}; }
+    constexpr Rank forward() const { return static_cast<Rank::_t>(v_ + Rank2 - Rank1); }
 
     constexpr io::char_type to_char() const { return static_cast<io::char_type>('8' - v_); }
     friend ostream& operator << (ostream& os, Rank rank) { return os << rank.to_char(); }
@@ -240,33 +240,31 @@ class Square : public Index<Square, 64, square_enum> {
     enum { FileShift = 0, RankShift = FileShift + File::bit_width() };
 
 public:
-    static constexpr _t null() { return static_cast<_t>(0xff); } // no square
+    static constexpr _t none() { return static_cast<_t>(0xff); } // no square
 
-    constexpr Square () : Index{null()} {}
-    constexpr explicit Square (_t sq) : Index{sq} {}
+    constexpr Square () : Index{none()} {}
+    constexpr Square (_t sq) : Index{sq} {}
     constexpr Square (File file, Rank rank) : Square{static_cast<_t>(file.pack(FileShift) | rank.pack(RankShift))} {}
-    constexpr Square (File file, Rank::_t rank) : Square{file, Rank{rank}} {}
-    constexpr Square (File::_t file, Rank::_t rank): Square{File{file}, Rank{rank}} {}
 
     constexpr File file() const { return File::unpack(v_, FileShift); }
     constexpr Rank rank() const { return Rank::unpack(v_, RankShift); }
 
-    constexpr Square operator^ (Square mask) const { return Square{static_cast<_t>(v_ ^ +mask)}; }
+    constexpr Square operator^ (Square mask) const { return static_cast<_t>(v_ ^ +mask); }
 
     // flip side of the board (vertical mirror)
-    constexpr Square operator ~ () const { return *this ^ Square{static_cast<_t>(070)}; }
+    constexpr Square operator ~ () const { return *this ^ static_cast<_t>(070); }
 
     // horizontal mirror
-    constexpr Square mirror() const { return *this ^ Square{static_cast<_t>(7)}; }
+    constexpr Square mirror() const { return *this ^ static_cast<_t>(7); }
 
     // king dependant horizontal mirror mask
-    constexpr Square mirrorMask() const { return file() < File{FileD} ? Square{static_cast<_t>(0)} : Square{static_cast<_t>(7)}; }
+    constexpr Square mirrorMask() const { return static_cast<_t>(file() < FileD ? 0 : 7); }
 
     /// move pawn forward
-    constexpr Square rankForward() const { return Square{static_cast<_t>(v_ + A8 - A7)}; }
+    constexpr Square rankForward() const { return static_cast<_t>(v_ + A8 - A7); }
 
-    constexpr bool isOn(Rank::_t r) const { return rank() == Rank{r}; }
-    constexpr bool isOn(File::_t f) const { return file() == File{f}; }
+    constexpr bool isOn(Rank r) const { return rank() == r; }
+    constexpr bool isOn(File f) const { return file() == f; }
 
 // defined in Bb.hpp
 
@@ -280,14 +278,38 @@ public:
     friend ostream& operator << (ostream& os, Square sq) { return os << sq.file() << sq.rank(); }
 };
 
-enum color_enum { White, Black };
-constexpr color_enum operator ~ (color_enum color) { return static_cast<color_enum>(color ^ 1); }
+// search tree distance in halfmoves
+struct Ply : Index<Ply, 64> {
+    static_assert(last() >= 2);
+    constexpr explicit Ply(_t n) : Index{std::clamp(n, 0, last())} {  assertOk(); }
+    friend constexpr Ply operator""_ply(unsigned long long);
+    friend constexpr Ply operator + (Ply a, Ply b) { return Ply{a.v_ + b.v_}; }
+    friend constexpr Ply operator - (Ply a, Ply b) { return Ply{a.v_ - b.v_}; }
+    friend constexpr Ply operator * (Ply a, int n) { return Ply{a.v_ * n}; }
+    friend constexpr Ply operator / (Ply a, int n) { return Ply{a.v_ / n}; }
 
+    friend ostream& operator << (ostream& os, Ply ply) { return os << ply.v_; }
+
+    friend istream& operator >> (istream& is, Ply& ply) {
+        _t n{};
+        auto before = is.tellg();
+        is >> n;
+        if (!is || !isOk(n)) { return io::fail_pos(is, before); }
+        ply = Ply{n};
+        return is;
+    }
+};
+constexpr Ply MaxPly{Ply::last()}; // Ply is limited to [0 .. MaxPly]
+constexpr Ply operator""_ply(unsigned long long n) { return Ply{static_cast<Ply::_t>(n)}; }
+
+enum color_enum { White, Black };
 template <> struct CharMap<color_enum> { static constexpr io::czstring The_string = "wb"; };
-class Color : public IndexChar<Color, 2, color_enum> {
-public:
-    using IndexChar::IndexChar;
-    constexpr Color operator ~ () const { return Color{~v_}; }
+struct Color : public IndexChar<Color, 2, color_enum> {
+    constexpr Color(_t v) : IndexChar{v} {}
+    constexpr Color operator ~ () const { return static_cast<_t>(v_ ^ Color::mask()); }
+
+    // color from ply distance
+    constexpr Color ply(Ply ply) const { return static_cast<_t>(v_ ^ (+ply & Color::mask())); }
 };
 
 enum side_to_move_enum {
@@ -298,7 +320,7 @@ constexpr side_to_move_enum operator ~ (side_to_move_enum side) { return static_
 struct Side : Index<Side, 2, side_to_move_enum> { constexpr Side (_t v) : Index{v} {} };
 
 enum chess_variant_enum { Orthodox, Chess960 };
-struct ChessVariant : Index<ChessVariant, 2, chess_variant_enum> { using Index::Index; };
+struct ChessVariant : Index<ChessVariant, 2, chess_variant_enum> { constexpr ChessVariant(_t v) : Index{v} {} };
 
 enum castling_side_enum { KingSide, QueenSide };
 template <> struct CharMap<castling_side_enum> { static constexpr io::czstring The_string = "kq"; };
@@ -338,7 +360,7 @@ constexpr bool isSlider(piece_type_enum ty) { return ty < Knight; } // Queen, Ro
 constexpr bool isLeaper(piece_type_enum ty) { return ty >= Knight; } // Knight, Pawn, King
 
 // encoding of the promoted piece type inside "to" square
-constexpr Rank rankOf(PromoType ty) { return Rank{static_cast<Rank::_t>(*ty)}; }
+constexpr Rank rankOf(PromoType ty) { return static_cast<Rank::_t>(*ty); }
 
 // decoding promoted piece type from move destination square rank
 constexpr PromoType promoTypeFrom(Rank rank) { return PromoType{static_cast<PromoType::_t>(*rank)}; }
@@ -379,11 +401,11 @@ private:
 #endif
 
 public:
-    static constexpr _t null() { return 0; } // null move
+    static constexpr _t none() { return 0; } // null move
     static constexpr int bit_width() { return 13; }
     static constexpr _t mask() { return static_cast<_t>(::singleton<unsigned>(bit_width()) - 1u); }
 
-    constexpr TtMove () : v_{null()} {} // null move
+    constexpr TtMove () : v_{none()} {} // null move
     constexpr explicit TtMove (int n) : v_{static_cast<_t>(n & mask())} { assertOk(); }
 
     constexpr TtMove (Square from, Square to, CanBeKiller canBeKiller)
@@ -395,14 +417,14 @@ public:
 
     constexpr int operator + () const { return +v_; }
 
-    constexpr void assertOk() const { assert (v_ == null() || +from() != 0 || +to() != 0); } // check for canonical null move
+    constexpr void assertOk() const { assert (v_ == none() || +from() != 0 || +to() != 0); } // check for canonical null move
 
     constexpr Square from() const { assert (*this); return Square::unpack(v_, ShiftFrom); }
     constexpr Square to() const { assert (*this); return Square::unpack(v_, ShiftTo); }
     constexpr CanBeKiller canBeKiller() const { assert (*this); return ::unpack(v_, ShiftKiller, CanBeKiller::Yes); }
 
     friend constexpr bool operator == (TtMove a, TtMove b) { return a.v_ == b.v_; }
-    constexpr explicit operator bool() const { return v_ != null(); }
+    constexpr explicit operator bool() const { return v_ != none(); }
 };
 
 static_assert (sizeof(TtMove) == sizeof(u16_t));
@@ -433,15 +455,15 @@ class Move {
 #endif
 
 public:
-    static constexpr _t null() { return 0; } // null move
-    constexpr Move() : v_{null()} {}
+    static constexpr _t none() { return 0; } // null move
+    constexpr Move() : v_{none()} {}
     constexpr Move (TtMove ttMove, MoveType moveType)
         : v_{static_cast<_t>(+ttMove | moveType.pack(ShiftType))}
     { assertOk(); }
 
     constexpr TtMove ttMove() const { return TtMove{v_}; }
 
-    constexpr void assertOk() const { assert (v_ == null() || +from() != 0 || +to() != 0); } // check for canonical null move
+    constexpr void assertOk() const { assert (v_ == none() || +from() != 0 || +to() != 0); } // check for canonical null move
 
     constexpr Square from() const { assert (*this); return Square::unpack(v_, ShiftFrom); }
     constexpr Square to() const { assert (*this); return Square::unpack(v_, ShiftTo); }
@@ -450,7 +472,7 @@ public:
     constexpr bool isSpecial() const { return moveType().is(MoveSpecial); }
 
     friend constexpr bool operator == (Move a, Move b) { return a.v_ == b.v_; }
-    constexpr explicit operator bool() const { return v_ != null(); }
+    constexpr explicit operator bool() const { return v_ != none(); }
 };
 
 static_assert (sizeof(Move) == sizeof(u16_t));
@@ -514,8 +536,8 @@ public:
     }
 };
 
-static_assert (Z{Z::EnPassant, Square{A4}} == Z{Pawn, Square{A8}});
-static_assert (Z{Z::EnPassant, Square{B4}} == Z{Pawn, Square{B8}});
+static_assert (Z{Z::EnPassant, A4} == Z{Pawn, A8});
+static_assert (Z{Z::EnPassant, B4} == Z{Pawn, B8});
 
 // https://www.talkchess.com/forum/viewtopic.php?p=554664#p554664
 class ZHash {

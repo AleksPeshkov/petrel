@@ -179,17 +179,13 @@ class PiSquare {
         u8x16_t u8x16;
     };
 
-    constexpr void set(Pi pi, _t sq) { square[pi] = sq; }
-
-    constexpr bool has(Pi pi) const { return square[pi] != Square::null(); }
-    constexpr PiMask at(_t sq) const { return PiMask{u8x16 == ::u8x16x(sq)}; }
-    constexpr bool has(_t sq) const { return bool{ at(sq) }; }
-    constexpr Pi pi(_t sq) const { assert (has(sq)); return at(sq).pi(); }
+    constexpr bool has(Pi pi) const { return square[pi] != Square::none(); }
+    constexpr PiMask at(Square sq) const { return PiMask{u8x16 == ::u8x16x(*sq)}; }
 
 public:
     constexpr PiSquare () {
         for (auto pi : range<Pi>()) {
-            square[pi] = Square::null();
+            square[pi] = Square::none();
         }
     }
 
@@ -201,34 +197,36 @@ public:
         constexpr void assertOk(Pi) const {}
     #endif
 
-    void set(Pi pi, Square sq) { assertOk(pi); assert (!has(sq)); set(pi, *sq); }
-    void drop(Pi pi, Square sq) { assert (!has(pi)); assert (!has(sq)); set(pi, *sq); }
-    void clear(Pi pi) { assertOk(pi); set(pi, Square::null()); }
+    void set(Pi pi, Square sq) { assertOk(pi); assert (!has(sq)); square[pi] = *sq; }
+    void drop(Pi pi, Square sq) { assert (!has(pi)); assert (!has(sq)); square[pi] = *sq; }
+    void clear(Pi pi) { assertOk(pi); square[pi] = Square::none(); }
 
-    void castle(Square kingTo, Pi theRook, Square rookTo) {
-        assert (!theRook.is(TheKing));
+    void castle(Square kingTo, Pi piRook, Square rookTo) {
+        assert (!piRook.is(Pi{TheKing}));
         assert (sq(Pi{TheKing}).isOn(Rank1));
-        assert (sq(theRook).isOn(Rank1));
+        assert (sq(piRook).isOn(Rank1));
         assert (kingTo.is(G1) || kingTo.is(C1));
         assert (rookTo.is(F1) || rookTo.is(D1));
 
         assertOk(Pi{TheKing});
-        assertOk(theRook);
-        set(Pi{TheKing}, *kingTo);
-        set(theRook, *rookTo);
+        assertOk(piRook);
+
+        square[Pi{TheKing}] = *kingTo;
+        square[piRook] = *rookTo;
+
         assertOk(Pi{TheKing});
-        assertOk(theRook);
+        assertOk(piRook);
     }
 
-    constexpr bool has(Square sq) const { return has(*sq); }
-    constexpr Square sq(Pi pi) const { assertOk(pi); return Square{square[pi]}; }
-    constexpr Pi pi(Square sq) const { return pi(*sq); }
+    constexpr bool has(Square sq) const { return bool{ at(sq) }; }
+    constexpr Square sq(Pi pi) const { assertOk(pi); return square[pi]; }
+    constexpr Pi pi(Square sq) const { assert (at(sq)); return at(sq).pi(); }
 
-    constexpr PiMask any() const { return PiMask{u8x16 != ::u8x16x(Square::null())}; }
+    constexpr PiMask any() const { return PiMask{u8x16 != ::u8x16x(Square::none())}; }
 
-    constexpr PiMask any(Rank::_t rank) const {
+    constexpr PiMask any(Rank rank) const {
         return PiMask{
-            (u8x16 & ::u8x16x( static_cast<_t>(Square::null() ^ static_cast<_t>(File::mask())) ))
+            (u8x16 & ::u8x16x( static_cast<_t>(Square::none() ^ static_cast<_t>(File::mask())) ))
             == ::u8x16x( *Square{static_cast<File::_t>(0), rank} )
         };
     }
@@ -253,7 +251,7 @@ class PiType {
         PNB      = Pawns | Knights | Bishops,
     };
 
-    using element_type = piece_type_bit_enum;
+    using _t = piece_type_bit_enum;
 
     // defined to make debugging clear
     union {
@@ -261,12 +259,12 @@ class PiType {
         u8x16_t u8x16;
     };
 
-    constexpr element_type element(PieceType::_t ty) const { return static_cast<element_type>(::singleton<u8_t>(ty)); }
-    constexpr element_type element(PieceType ty) const { return element(*ty); }
+    constexpr _t element(PieceType::_t ty) const { return static_cast<_t>(::singleton<u8_t>(ty)); }
+    constexpr _t element(PieceType ty) const { return element(*ty); }
 
-    constexpr bool has(Pi pi, element_type e) const { assertOk(pi); return (static_cast<u8_t>(type[pi]) & static_cast<u8_t>(e)) != 0; }
+    constexpr bool has(Pi pi, _t e) const { assertOk(pi); return (static_cast<u8_t>(type[pi]) & static_cast<u8_t>(e)) != 0; }
     constexpr bool is(Pi pi, PieceType::_t ty) const { assertOk(pi); return has(pi, element(ty)); }
-    constexpr PiMask any(element_type e) const { return PiMask::any(u8x16 & ::u8x16x(e)); }
+    constexpr PiMask any(_t e) const { return PiMask::any(u8x16 & ::u8x16x(e)); }
 
 public:
     constexpr PiType () {
@@ -302,7 +300,7 @@ public:
 
     // less valuable pieces than given piece type
     constexpr PiMask lessValue(PieceType ty) const {
-        constexpr array<element_type, PieceType> LessValue = {
+        constexpr array<_t, PieceType> LessValue = {
             NonQK, // Queen
             PNB,   // Rook
             Pawns, // Bishop
@@ -315,7 +313,7 @@ public:
 
     // less or equal value pieces than given piece type
     constexpr PiMask lessOrEqualValue(PieceType ty) const {
-        constexpr array<element_type, PieceType> LessOrEqualValue = {
+        constexpr array<_t, PieceType> LessOrEqualValue = {
             NonK,  // Queen
             NonQK, // Rook
             PNB,   // Bishop
@@ -338,27 +336,27 @@ class PiTrait {
         CheckersPinners = Checkers | Pinners, // Checkers + Pinners
     };
 
-    using element_type = piece_trait_enum;
+    using _t = piece_trait_enum;
 
     // defined to make debugging clear
     union {
-        array<element_type, Pi> trait;
+        array<_t, Pi> trait;
         u8x16_t u8x16;
     };
 
-    constexpr PiMask any(element_type e) const { return PiMask::any(u8x16 & ::u8x16x(static_cast<u8_t>(e))); }
-    constexpr void clear(element_type e) { u8x16 &= ::u8x16x(0xff ^ static_cast<u8_t>(e)); }
+    constexpr PiMask any(_t e) const { return PiMask::any(u8x16 & ::u8x16x(static_cast<u8_t>(e))); }
+    constexpr void clear(_t e) { u8x16 &= ::u8x16x(0xff ^ static_cast<u8_t>(e)); }
 
-    constexpr bool has(Pi pi, element_type e) const {
+    constexpr bool has(Pi pi, _t e) const {
         return (static_cast<u8_t>(trait[pi]) & static_cast<u8_t>(e)) != 0;
     }
 
-    constexpr void add(Pi pi, element_type e) {
-        trait[pi] = static_cast<element_type>(static_cast<u8_t>(trait[pi]) | static_cast<u8_t>(e));
+    constexpr void add(Pi pi, _t e) {
+        trait[pi] = static_cast<_t>(static_cast<u8_t>(trait[pi]) | static_cast<u8_t>(e));
     }
 
-    constexpr void clear(Pi pi, element_type e) {
-        trait[pi] = static_cast<element_type>(static_cast<u8_t>(trait[pi]) & (0xffu ^ static_cast<u8_t>(e)));
+    constexpr void clear(Pi pi, _t e) {
+        trait[pi] = static_cast<_t>(static_cast<u8_t>(trait[pi]) & (0xffu ^ static_cast<u8_t>(e)));
     }
 
 public:
