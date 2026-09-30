@@ -333,31 +333,34 @@ ReturnStatus Node::search() {
 
     assert (currentMove.isNone());
 
-    if (!isPv() && !inCheck()) {
-        if (depth <= 3_ply) {
-            auto delta = (depth == 1_ply) ? 50_cp : (depth == 2_ply) ? 150_cp : 200_cp;
-            if (MinEval <= beta && beta <= cEval-delta) {
-                // Static Null Move Pruning (Reverse Futility Pruning)
-                score = cEval;
-                bound = FailHigh;
-                assert (currentMove.isNone());
-                return ReturnStatus::Continue;
-            } else {
-                delta = (depth == 1_ply) ? 50_cp : (depth == 2_ply) ? 250_cp : 350_cp;
-                if (cEval+delta < alpha && alpha <= MaxEval) {
-                    // Razoring
-                    return quiescence();
+    if (!isPv() && cEval.isAny()) {
+        if (MinEval <= beta && beta <= cEval) {
+            // Static Null Move Pruning (Reverse Futility Pruning)
+            if (depth < 4_ply) {
+                constexpr std::array<Eval, 4> rfpMargins{ 0_cp, 50_cp, 150_cp, 200_cp };
+                if (beta <= cEval - rfpMargins[+depth]) {
+                    score = cEval;
+                    bound = FailHigh;
+                    assert (currentMove.isNone());
+                    return ReturnStatus::Continue;
                 }
+            }
+
+            // Null Move Pruning
+            if (
+                depth >= 2_ply // overhead higher then gain at very low depth
+                && _(My).material().canNullMove() // avoid null move in late endgame
+            ) {
+                RETURN_CUTOFF (searchNullMove());
             }
         }
 
-        // Null Move Pruning
-        if (
-            depth >= 2_ply // overhead higher then gain at very low depth
-            && _(My).material().canNullMove() // avoid null move in late endgame
-            && MinEval <= beta && beta <= cEval
-        ) {
-            RETURN_CUTOFF (searchNullMove());
+        if (alpha <= MaxEval && depth < 4_ply) {
+            constexpr std::array<Eval, 4> fpMargins{ 0_cp, 50_cp, 250_cp, 350_cp };
+            if (cEval + fpMargins[+depth] < alpha) {
+                // Razoring
+                return quiescence();
+            }
         }
     }
 
