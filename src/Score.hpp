@@ -54,8 +54,8 @@ public:
 
     constexpr bool none() const { return v_ == NoBound; }
     constexpr bool any() const { return !none(); }
-    constexpr bool is(_t b) const { assert (any()); return v_ == b; }
-    constexpr bool is(Bound b) const { return is(b.v_); }
+    constexpr bool is(Bound b) const {  return v_ == b.v_; }
+    constexpr bool has(Bound b) const { return v_ & b.v_; }
 
     constexpr Bound operator ~ () const {
         assert (any());
