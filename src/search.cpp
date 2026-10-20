@@ -363,7 +363,7 @@ ReturnStatus Node::search() {
     if (inCheck()) {
         if (hasParent()) { //TODO: use game history move when root in check
             RETURN_CUTOFF (searchIfPossible(
-                the_uci.checkMoves.get(colorToMove(), _(My).sqKing(), checkFrom())
+                the_uci.inCheckKillers[colorToMove()][_(My).sqKing()][checkFrom()]
             ));
         }
     } else {
@@ -729,7 +729,7 @@ void Node::saveHistory() {
     if (inCheck()) {
         if (hasParent()) {
             assert (parent().currentMove);
-            the_uci.checkMoves.set(colorToMove(), _(My).sqKing(), checkFrom(), bestMove);
+            the_uci.inCheckKillers[colorToMove()][_(My).sqKing()][checkFrom()] = bestMove;
         }
         return;
     }

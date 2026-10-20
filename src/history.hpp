@@ -118,21 +118,6 @@ public:
     }
 };
 
-class CACHE_ALIGN CheckMoves {
-    using _t = array<Move, Color, Square, Square>;
-    _t v_;
-
-public:
-    constexpr Move get(Color color, Square sqKing, Square checkFrom) const {
-        return v_[color][sqKing][checkFrom];
-    }
-
-    constexpr void set(Color color, Square sqKing, Square checkFrom, Move bestMove) {
-        assert (bestMove);
-        v_[color][sqKing][checkFrom] = bestMove;
-    }
-};
-
 class CACHE_ALIGN PrincipalVariation {
     // final PV size + triangular arrays of subPVs (including final null moves)
     static constexpr auto triangularArraySize = Ply::size() + Ply::size()*(Ply::size()+1) / 2;
