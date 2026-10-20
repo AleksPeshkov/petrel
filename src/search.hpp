@@ -24,7 +24,7 @@ protected:
     Move bestMove; // TtMove or best move found
     std::array<Move, 2> killers; // Killer heuristic
 
-    PrincipalVariation::Index pvIndex; // start of subPV for the current ply
+    PrincipalVariation::PvIndex pvIndex; // start of subPV for the current ply
     TtEntry* p_ttEntry{nullptr}; // pointer to the TT entry
     ZHash childZHash; // updated from parent or reset caused by currentMove
 

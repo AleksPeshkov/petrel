@@ -90,7 +90,7 @@ ReturnStatus SearchLimits::updateTimeStrategy(const PrincipalVariation& pv) {
 void Node::clearNode() {
     assert (hasParent());
     pvPly = parent().isPv() ? ply : parent().pvPly;
-    pvIndex = PrincipalVariation::Index{+parent().pvIndex + 1};
+    pvIndex = PrincipalVariation::PvIndex{+parent().pvIndex + 1};
     alpha = -parent().beta;
     beta = -parent().alpha;
     killers[0] = hasAncestor(2_ply) ? ancestor(2_ply).killers[0] : Move{};
@@ -171,7 +171,7 @@ ReturnStatus Node::negamax(Ply R) {
         } else {
             // unfinished iteration, so report depth-1
             pvIndex = the_uci.pv.set(depth - 1_ply, score, bestMove, child().pvIndex);
-            child().pvIndex = PrincipalVariation::Index{+pvIndex+1};
+            child().pvIndex = PrincipalVariation::PvIndex{+pvIndex+1};
 
             RETURN_IF_STOP (the_uci.limits.updateTimeStrategy(the_uci.pv));
 
@@ -361,7 +361,7 @@ ReturnStatus Node::search() {
     if (inCheck()) {
         if (hasParent()) { //TODO: use game history move when root in check
             RETURN_CUTOFF (searchIfPossible(
-                the_uci.checkMoves.get(colorToMove(), _(My).sqKing(), parent().currentMove)
+                the_uci.inCheckKillers[colorToMove()][_(My).sqKing()][parent().currentMove.to()]
             ));
         }
     } else {
@@ -706,7 +706,7 @@ void Node::saveHistory() {
     if (inCheck()) {
         if (hasParent()) {
             assert (parent().currentMove.isAny());
-            the_uci.checkMoves.set(colorToMove(), _(My).sqKing(), parent().currentMove, bestMove);
+            the_uci.inCheckKillers[colorToMove()][_(My).sqKing()][parent().currentMove.to()] = bestMove;
         }
         return;
     }
