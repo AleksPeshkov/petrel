@@ -846,7 +846,7 @@ void Uci::newGame() {
     the_tt.newGame();
     the_ttMeta.newGame();
     contMoves = {};
-    checkMoves = {};
+    inCheckKillers = {};
     go_.isNewGame = true;
 }
 

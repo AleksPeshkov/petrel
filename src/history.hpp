@@ -118,48 +118,32 @@ public:
     }
 };
 
-class CACHE_ALIGN CheckMoves {
-    using _t = array<Move, Color, Square, Square>;
-    _t v_;
-
-public:
-    constexpr Move get(Color color, Square sqKing, Move checkMove) const {
-        assert (checkMove.isAny());
-        return v_[color][sqKing][checkMove.to()];
-    }
-
-    constexpr void set(Color color, Square sqKing, Move checkMove, Move bestMove) {
-        assert (checkMove.isAny()); assert (bestMove.isAny());
-        v_[color][sqKing][checkMove.to()] = bestMove;
-    }
-};
-
 class CACHE_ALIGN PrincipalVariation {
     // final PV size + triangular arrays of subPVs (including final null moves)
     static constexpr auto triangularArraySize = Ply::size() + Ply::size()*(Ply::size()+1) / 2;
 public:
-    struct Index : ::Index<Index, triangularArraySize> { using ::Index<Index, triangularArraySize>::Index; };
+    struct PvIndex : ::Index<PvIndex, triangularArraySize> { constexpr PvIndex (_t v = 0) : Index{v} {} };
 
 private:
-    array<Move, Index> pv_;
+    array<Move, PvIndex> pv_;
 
     Ply depth_; // latest PV iteration depth
     Score score_; // latest PV score
 
 public:
     constexpr PrincipalVariation () {
-        pv_[Index{0}] = {};
-        pv_[Index{1}] = {};
+        pv_[{}] = {};
+        pv_[{1}] = {};
         depth_ = {};
         score_ = {};
     }
 
     // clear child PV space: pv_[i] = {}
-    void clear(Index i) { pv_[i] = {}; }
+    void clear(PvIndex i) { pv_[i] = {}; }
 
     /// set parent PV move and copy child PV
     /// @return Index of space past PV
-    Index set(Index parent, Move childMove, Index childPv) {
+    PvIndex set(PvIndex parent, Move childMove, PvIndex childPv) {
         auto from = childPv;
         auto to   = parent;
 
@@ -178,16 +162,16 @@ public:
 
     /// set root PV depth, score and PV moves
     /// @return Index of space past PV
-    Index set(Ply depth, Score score, Move bestRootMove, Index childPv) {
+    PvIndex set(Ply depth, Score score, Move bestRootMove, PvIndex childPv) {
         depth_ = depth;
         score_ = score;
-        return set(Index{0}, bestRootMove, childPv);
+        return set({}, bestRootMove, childPv);
     }
 
     void set(Move bestRootMove) {
         *this = {};
-        pv_[Index{0}] = bestRootMove;
-        pv_[Index{1}] = {};
+        pv_[{}] = bestRootMove;
+        pv_[{1}] = {};
     }
 
     void set(Move bestRootMove, Score score) {
@@ -197,8 +181,8 @@ public:
 
     void set(Ply depth) { depth_ = depth; }
 
-    const auto* moves() const { return &pv_[Index{0}]; }
-    auto move(Ply ply = {}) const { return pv_[Index{+ply}]; }
+    const auto* moves() const { return &pv_[{}]; }
+    auto move(Ply ply = {}) const { return pv_[PvIndex{+ply}]; }
     auto depth() const { return depth_; }
     auto score() const { return score_; }
 };
