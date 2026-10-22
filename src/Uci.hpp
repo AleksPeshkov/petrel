@@ -34,12 +34,12 @@ public:
 struct UciLimits {
     static constexpr TimeInterval MoveOverheadDefault{1500us};
 
-    array<TimeInterval, Color> time{ 0ms, 0ms }; // go wtime|btime
-    array<TimeInterval, Color> inc{ 0ms, 0ms }; // go winc|binc
-    TimeInterval movetime{0ms}; // go movetime
+    array<TimeInterval, Color> time{}; // go wtime|btime
+    array<TimeInterval, Color> inc{}; // go winc|binc
+    TimeInterval movetime{}; // go movetime
     TimeInterval moveOverhead{MoveOverheadDefault}; // option Move Overhead
 
-    node_count_t nodes{NodeCountMax}; // go nodes
+    node_count_t nodes{NodeLimitNone}; // go nodes
     int movestogo{0}; // go movestogo
     Ply depth{Ply::last()}; // go depth
 

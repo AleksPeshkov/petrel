@@ -724,6 +724,7 @@ void SearchLimits::ponderhit() {
 }
 
 bool SearchLimits::setLimits(const UciLimits& go, const UciPosition& position) {
+    static constexpr TimeInterval NoTime{};
     const Color my{ position.colorToMove() };
 
     maxDepth_ = go.depth;
@@ -731,17 +732,17 @@ bool SearchLimits::setLimits(const UciLimits& go, const UciPosition& position) {
     pondering_.store(go.ponder, std::memory_order_relaxed);
 
     // minimum reasonable thinking time (search 100 nodes)
-    auto setMinimumThinkingTime = [&]() { timePool_ = 0ms; timeStrategy_ = ExactTime; quotaLimit_ = QuotaLimitSmall; };
+    auto setMinTime = [&]() { timePool_ = NoTime; timeStrategy_ = ExactTime; quotaLimit_ = QuotaLimitSmall; };
 
-    if (go.nodes <= 0) { setMinimumThinkingTime(); return false; }
+    if (go.nodes <= 0) { setMinTime(); return false; }
 
-    if (go.movetime > 0ms) {
+    if (go.movetime > NoTime) {
         timePool_ = go.movetime;
         timeStrategy_ = ExactTime;
         return true;
     }
 
-    auto noTimeGiven = go.time[my] <= 0ms && go.inc[my] <= 0ms; // `go` without time limits
+    auto noTimeGiven = go.time[my] <= NoTime && go.inc[my] <= NoTime; // `go` without time limits
     if (go.infinite || noTimeGiven) {
         timePool_ = UnlimitedTime;
         timeStrategy_ = ExactTime;
@@ -749,64 +750,69 @@ bool SearchLimits::setLimits(const UciLimits& go, const UciPosition& position) {
     }
 
     //TRICK: some GUI can send negative `time` when soft clock used, use `inc` for available time
-    auto availableTime = go.time[my] <= 0ms ? go.time[my] + go.inc[my] : go.time[my];
+    auto availableTime = go.time[my] <= NoTime ? go.time[my] + go.inc[my] : go.time[my];
 
     availableTime -= go.moveOverhead;
-    if (availableTime <= 0ms) { io::error("availableTime <= 0ms"); setMinimumThinkingTime(); return true; }
+    if (availableTime <= NoTime) { io::error("availableTime <= 0ms"); setMinTime(); return true; }
 
     // [0..6] startpos = 6, queens exchanged = 4, R vs R endgame = 1
     int gamePhase = position.gamePhase();
     lowMaterialQuotaBonus_ = 4 - std::clamp(gamePhase, 1, 4);
 
     const auto lookAheadMoves = 0 < go.movestogo && go.movestogo < LookAheadMoves ? go.movestogo : LookAheadMoves;
-    const auto lookAheadTime = [&](Color color) { return go.time[color] + go.inc[color] * (lookAheadMoves - 1); };
-    const auto averageMoveTime = [&](Color color) {
-        return lookAheadTime(color) / (lookAheadMoves < LookAheadMoves ? lookAheadMoves : LookAheadMoves);
+    const auto lookAheadTime = [&](Color color) {
+        return std::max(go.time[color], NoTime) + go.inc[color] * (lookAheadMoves-1);
     };
 
     // "maximum" time strategy: allocate 1/4 of all remaining time (including look ahead number of future time increments)
-    auto maximumTime = lookAheadTime(my) / 4; // 25%
+    auto maxTime = lookAheadTime(my) / 4; // 25%
     {
         if (lookAheadMoves < LookAheadMoves) {
             // solved for f(1) = 100%, f(2) = 75%, f(16) = 25%
-            maximumTime *= 19 + lookAheadMoves;
-            maximumTime /= 3 + 2 * lookAheadMoves;
+            maxTime *= 19 + lookAheadMoves;
+            maxTime /= 3 + 2 * lookAheadMoves;
         }
 
         // left board material correction
-        maximumTime *= 8 - std::clamp(gamePhase, 3, 5);
-        maximumTime /= 4; // 75%, 100%, 125%
+        maxTime *= 8 - std::clamp(gamePhase, 3, 5);
+        maxTime /= 4; // 75%, 100%, 125%
 
-        maximumTime -= go.moveOverhead;
-        if (maximumTime <= 0ms) { io::error("maximumTime <= 0ms"); setMinimumThinkingTime(); return true; }
+        maxTime -= go.moveOverhead;
+        if (maxTime <= NoTime) { io::error("maxTime <= 0ms"); setMinTime(); return true; }
 
-        maximumTime = std::min(maximumTime, availableTime);
+        maxTime = std::min(maxTime, availableTime);
     }
 
+    // average time per move
+    const auto avgTime = [&](Color color) {
+        //TRICK: avoid integer division operation if possible
+        return lookAheadMoves < LookAheadMoves ? lookAheadTime(color)/lookAheadMoves : lookAheadTime(color)/LookAheadMoves;
+    };
+
     // "optimum" time strategy: allocate time evenly between look ahead number of moves
-    auto optimumTime = averageMoveTime(my);
+    auto optTime = avgTime(my);
     {
         if (go.ponder) {
-            auto ponderTime = std::min(averageMoveTime(~my), averageMoveTime(my)); // do not fully trust opponent time
-            optimumTime += 5 * ponderTime / 8;
+            auto ponderTime = std::min(avgTime(~my), avgTime(my)); // do not fully trust opponent time
+            optTime += 5 * ponderTime / 8;
         }
 
         // allocate 1.6x more time for the first out of book move in the game (fill up TT and history data)
-        if (go.isNewGame) { optimumTime *= 13; optimumTime /= 8; }
+        if (go.isNewGame) { optTime *= 13; optTime /= 8; }
 
         // MaxQuota and/or HardMove time strategy may spend up to 5.12 times over average (optimium) move quota
-        optimumTime *= 41 * MaxQuota * HardMove; // time * 512
-        optimumTime /= 4096; //TRICK: OptimumTimeQuota * NormalMove = 100 ~= 4096/41
+        optTime *= 41 * MaxQuota * HardMove; // time * 512
+        optTime /= 4096; //TRICK: OptimumTimeQuota * NormalMove = 100 ~= 4096/41
 
-        optimumTime -= go.moveOverhead;
-        if (optimumTime <= 0ms) { io::error("optimumTime <= 0ms"); setMinimumThinkingTime(); return true; }
+        optTime -= go.moveOverhead;
+        if (optTime <= NoTime) { io::error("optTime <= 0ms"); setMinTime(); return true; }
     }
 
     timeStrategy_ = EasyMove;
-    timePool_ = std::min(optimumTime, maximumTime);
-    assert (timePool_ > 0ms);
+    timePool_ = std::min(optTime, maxTime);
+    assert (timePool_ > NoTime);
 
-    if (timePool_ < 1ms) { quotaLimit_ = QuotaLimitSmall; }
+    if (timePool_ < QuotaSmallTime) { quotaLimit_ = QuotaLimitSmall; }
     return true;
 }
 
@@ -1306,10 +1312,10 @@ void Uci::go() {
 }
 
 void UciLimits::readGo(istream& is) {
-    time = {0ms, 0ms}; // `wtime`/`btime`
-    inc = {0ms, 0ms}; // `winc`/`binc`
-    movetime = {0ms};
-    nodes = NodeCountMax;
+    time = {}; // `wtime`/`btime`
+    inc = {}; // `winc`/`binc`
+    movetime = {};
+    nodes = NodeLimitNone;
     movestogo = 0;
     depth = Ply::last();
     ponder = false;
@@ -1545,7 +1551,7 @@ void Uci::bench(std::string_view goLimits) {
         info_bestmove();
     }
 
-    if (benchTime > 0ms) {
+    if (benchTime > TimeInterval{}) {
         auto benchMicroseconds{ static_cast<unsigned long>(std::chrono::duration_cast<std::chrono::microseconds>(benchTime).count()) };
 
         Output ob;
