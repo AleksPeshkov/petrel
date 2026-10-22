@@ -31,26 +31,6 @@ public:
     constexpr auto fullMoveNumber(Ply ply = {}) const { return fullMoveNumber_ + (+ply + +colorToMove_) / 2; }
 };
 
-struct UciLimits {
-    static constexpr TimeInterval MoveOverheadDefault{1500us};
-
-    array<TimeInterval, Color> time{ 0ms, 0ms }; // go wtime|btime
-    array<TimeInterval, Color> inc{ 0ms, 0ms }; // go winc|binc
-    TimeInterval movetime{0ms}; // go movetime
-    TimeInterval moveOverhead{MoveOverheadDefault}; // option Move Overhead
-
-    node_count_t nodes{NodeCountMax}; // go nodes
-    int movestogo{0}; // go movestogo
-    Ply depth{Ply::last()}; // go depth
-
-    bool ponder{false}; // go ponder
-    bool infinite{false}; // go infinite
-    bool canPonder{false}; // option Ponder
-    bool isNewGame{false}; // set by Uci::newGame(), reset by Uci::go()
-
-    void readGo(istream&);
-};
-
 /// Handling input and output of UCI (Universal Chess Interface)
 class Uci {
     UciPosition position_; // result of parsing 'position' command

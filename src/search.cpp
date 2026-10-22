@@ -52,8 +52,8 @@ ReturnStatus SearchLimits::reachedTime() const {
     }
 
     auto remainingTime = timePool - ::elapsedSince(searchStartTime_);
-    if (remainingTime < 1ms) { quotaLimit_ = QuotaLimitSmall; }
-    return remainingTime > 0ms ? ReturnStatus::Continue : ReturnStatus::Stop;
+    if (remainingTime < QuotaSmallTime) { quotaLimit_ = QuotaLimitSmall; }
+    return remainingTime > TimeInterval{} ? ReturnStatus::Continue : ReturnStatus::Stop;
 }
 ReturnStatus SearchLimits::lastDeadlineReached() const { return reachedTime<MaxQuota>(); }
 ReturnStatus SearchLimits::iterationDeadlineReached() const { return reachedTime<IterationQuota>(); }
