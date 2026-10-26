@@ -832,8 +832,8 @@ ReturnStatus Node::searchNullMove() {
     currentMove = {};
     child().childNullMove();
 
-    Ply R{ beta <= eval-400_cp }; // convert true to 1_ply
-    return negamax(Ply{ (14 + +depth) / 4 } + R);
+    Ply R{ beta <= eval-200_cp }; // convert true to 1_ply
+    return negamax( Ply{(12 + +depth + +depth/4) / 4} + R);
 }
 
 void Node::childNullMove() {
