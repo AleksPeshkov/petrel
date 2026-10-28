@@ -88,7 +88,7 @@ public:
     }
 
     constexpr Pi piFirstVacant() const {
-        for (auto pi : range<Pi>()) {
+        for (Pi pi : range<Pi>()) {
             if (!has(pi)) {
                 return pi;
             }
@@ -100,13 +100,24 @@ public:
 
 #endif // NEON_VECTOR
 
+class PieceSetBackward : public BitSet<PieceSetBackward, Pi> {
+public:
+    constexpr PieceSetBackward () : BitSet{} {}
+    constexpr explicit PieceSetBackward (Pi pi) : BitSet{::singleton<_t>(+pi)} {}
+    constexpr explicit PieceSetBackward (u8x16_t v) : BitSet{static_cast<_t>(::mask(v))} {}
+
+    //support for range-based for-loop
+    constexpr auto operator * () const { return last(); }
+    constexpr auto& operator ++ () { *this -= PieceSetBackward{ last() }; return *this; }
+};
+
 class CACHE_ALIGN PiOneMask {
     using _t = u8x16_t;
     array<_t, Pi> v_;
 
 public:
     consteval PiOneMask() {
-        for (auto pi : range<Pi>()) {
+        for (Pi pi : range<Pi>()) {
             std::array<uint8_t, 16> vec = {}; // zero
             vec[+pi] = 0xff;
             v_[pi] = std::bit_cast<u8x16_t>(vec);
@@ -127,10 +138,10 @@ struct BitArrayOps<u8x16_t> {
 class PiMask : public BitArray<PiMask, u8x16_t> {
 public:
     constexpr PiMask () : BitArray{} {}
-    constexpr explicit PiMask (_t a) : BitArray{a} { assertOk(); }
+    constexpr explicit PiMask (_t v) : BitArray{v} { assertOk(); }
     constexpr explicit PiMask (Pi pi) : BitArray{piOneMask[pi]} {}
 
-    static constexpr PiMask any(_t a) { return PiMask{a != _t{}}; }
+    static constexpr PiMask any(_t v) { return PiMask{v != _t{}}; }
 
     constexpr _t v() const { return v_; } // _t v() const { return v_; }
 
@@ -140,26 +151,23 @@ public:
     // assert if either 0 or 0xff bytes are set
     constexpr void assertOk() const { assert (isOk()); }
 
-    constexpr explicit operator PieceSet() const { assertOk(); return PieceSet{v_}; }
-    constexpr explicit operator bool() const { return bool{ PieceSet{v_} }; }
+    constexpr explicit operator PieceSet () const { assertOk(); return PieceSet{v_}; }
+    constexpr explicit operator PieceSetBackward () const { assertOk(); return PieceSetBackward{v_}; }
+    constexpr explicit operator bool () const { return bool{ PieceSet{*this} }; }
+
+    constexpr auto mostValuable() const { return PieceSet{*this}; }
+    constexpr auto leastValuable() const { return PieceSetBackward{*this}; }
 
     constexpr bool has(Pi pi) const { return PieceSet{v_}.has(pi); }
-    constexpr bool has(PiMask mask) const { return PieceSet{v_}.has(PieceSet{mask}); }
-    constexpr bool isSingleton() const { return PieceSet{v_}.isSingleton(); }
+    constexpr bool has(PiMask mask) const { return PieceSet{*this}.has(PieceSet{mask}); }
+    constexpr bool isSingleton() const { return PieceSet{*this}.isSingleton(); }
+    constexpr int popcount() const { return PieceSet{*this}.popcount(); }
 
     // get the singleton piece index
-    constexpr Pi pi() const { return PieceSet{v_}.index(); }
+    constexpr Pi pi() const { return PieceSet{*this}.index(); }
 
-    // most valuable piece in the first (lowest) set bit
-    constexpr Pi piFirst() const { return PieceSet{v_}.first(); }
-
-    // least valuable pieces in the last (highest) set bit
-    constexpr Pi piLast() const { return PieceSet{v_}.last(); }
-
-    constexpr int popcount() const { return PieceSet{v_}.popcount(); }
-
-    constexpr PieceSet begin() const { return PieceSet{v_}.begin(); }
-    static constexpr PieceSet end() { return PieceSet::end(); }
+    constexpr auto begin() const { return PieceSet{*this}.begin(); }
+    static constexpr auto end() { return PieceSet::end(); }
 
     friend ostream& operator << (ostream& os, PiMask mask) {
         auto flags{ os.flags() };
@@ -392,7 +400,8 @@ public:
 };
 
 class ShuffleToFront {
-    std::array<u8x16_t, 16> shuffle;
+    using _t = u8x16_t;
+    std::array<_t, 16> shuffle;
 public:
     constexpr ShuffleToFront() : shuffle{{
         {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15},
@@ -413,25 +422,23 @@ public:
         {15,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14},
     }} {}
 
-    constexpr u8x16_t operator[] (Pi pi) const { return shuffle[+pi]; }
+    constexpr _t operator[] (Pi pi) const { return shuffle[+pi]; }
 };
 
 class PiOrder {
-    union {
-        array<Pi, Pi> order;
-        u8x16_t u8x16;
-    };
+    using _t = u8x16_t;
+    _t v_;
 
-    static constexpr auto splat(Pi pi) { return ::splat<u8x16_t>(+pi); }
+    static constexpr auto splat(Pi pi) { return ::splat<_t>(+pi); }
 
     static constexpr ShuffleToFront shuffleToFront{};
-    static constexpr u8x16_t ordered = shuffleToFront[Pi{static_cast<Pi::_t>(0)}];
+    static constexpr _t ordered = shuffleToFront[Pi{static_cast<Pi::_t>(0)}];
 
     constexpr bool isOk() const {
         // check all values [0, 15] are represented
         u32_t mask = 0;
         for (int i = 0; i < 16; ++i) {
-            mask |= ::singleton<int>(extract(u8x16, i));
+            mask |= ::singleton<int>(::extract(v_, i));
         }
         return ::popcount(mask) == 16;
     }
@@ -439,35 +446,28 @@ class PiOrder {
     constexpr void assertOk() const { assert (isOk()); }
 
 public:
-    constexpr PiOrder () : u8x16{ordered} { assertOk(); }
+    constexpr PiOrder () : v_{ordered} { assertOk(); }
+    constexpr PiMask shuffle(PiMask pieces) const { return PiMask{ ::shuffle(pieces.v(), v_) }; }
+    constexpr Pi operator[] (Pi pi) const { return static_cast<Pi::_t>( ::extract(v_, +pi) ); }
 
-    constexpr PiMask operator () (PiMask pieces) const {
-        return PiMask{::shuffle(pieces.v(), u8x16)};
-    }
-
-    constexpr Pi operator[] (Pi pi) const { return order[pi]; }
-
-    PiOrder& forward(Pi pi) {
-        // find index of pi in the shuffled vector
-        PiMask mask = PiMask{u8x16 == splat(pi)};
-        // shuffle selected pi to the first position
-        u8x16 = ::shuffle(u8x16, std::bit_cast<u8x16_t>(shuffleToFront[mask.pi()]));
+    constexpr PiOrder& forward(Pi pi) {
+        PiMask mask{ v_ == splat(pi) }; // find index of pi in the shuffled vector
+        v_ = ::shuffle(v_, std::bit_cast<_t>(shuffleToFront[mask.pi()])); // shuffle selected pi to the first position
         assertOk();
         return *this;
     }
 };
 
-class PiOrdered {
-    PiOrder order; // vector of piece indices
-    PieceSet mask; // shuffled PiMask bitset
+class PiMaskIterator {
+    PiOrder order_; // vector of piece indices
+    PieceSet mask_; // shuffled PiMask bitset
 
 public:
-    constexpr PiOrdered (PiMask pieces, PiOrder o) : order{o}, mask{order(pieces)} {}
+    constexpr PiMaskIterator (PiOrder order, PiMask pieces) : order_{order}, mask_{order.shuffle(pieces)} {}
+    friend constexpr bool operator == (PiMaskIterator a, PieceSet b) { return a.mask_ == b; }
 
-    friend constexpr bool operator == (PiOrdered a, PieceSet b) { return a.mask == b; }
-
-    constexpr Pi operator * () const { return order[*mask]; }
-    constexpr PiOrdered& operator ++ () { ++mask; return *this; }
+    constexpr auto operator * () const { return order_[*mask_]; }
+    constexpr auto& operator ++ () { ++mask_; return *this; }
     constexpr auto begin() const { return *this; }
     constexpr auto end() const { return PieceSet{}; }
 };

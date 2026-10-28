@@ -90,10 +90,10 @@ public:
     constexpr int popcount() const { return ::popcount(v_); }
 
     //support for range-based for-loop
-    constexpr Index operator*() const { return static_cast<const Self&>(*this).first(); }
-    constexpr Self& operator++() { *this = Self{clearFirst()}; return static_cast<Self&>(*this); }
-    constexpr const Self& begin() const { return static_cast<const Self&>(*this); }
-    static constexpr Self end() { return Self{}; }
+    constexpr auto operator * () const { return static_cast<const Self&>(*this).first(); }
+    constexpr auto& operator ++ () { *this = Self{clearFirst()}; return static_cast<Self&>(*this); }
+    constexpr const auto& begin() const { return static_cast<const Self&>(*this); }
+    static constexpr auto end() { return Self{}; }
 };
 
 #endif
