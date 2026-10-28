@@ -549,13 +549,13 @@ public:
 };
 
 ostream& fen(ostream& os, const Position& pos, Color colorToMove, ChessVariant chessVariant, int fullMoveNumber) {
-    const auto& whitePieces = pos.positionSide(colorToMove.is(White) ? My : Op);
-    const auto& blackPieces = pos.positionSide(colorToMove.is(Black) ? My : Op);
+    const auto& whitePieces = pos._(colorToMove.is(White) ? My : Op);
+    const auto& blackPieces = pos._(colorToMove.is(Black) ? My : Op);
 
     return os << BoardToFen(whitePieces, blackPieces)
         << ' ' << colorToMove
         << ' ' << CastlingToFen{whitePieces, blackPieces, chessVariant}
-        << ' ' << EnPassantToFen{pos.positionSide(Op), colorToMove}
+        << ' ' << EnPassantToFen{pos._(Op), colorToMove}
         << ' ' << pos.rule50()
         << ' ' << fullMoveNumber;
 }
@@ -666,14 +666,14 @@ istream& UciPosition::readCastling(istream& is) {
     while (is && !is.eof() && !io::isspace(is.peek())) {
         if (auto parsed = io::read_colored<CastlingSide>(is)) {
             auto [castlingSide, color] = *parsed;
-            if (positionSide(sideOf(color)).setValidCastling(castlingSide)) { continue; }
+            if (_(sideOf(color)).setValidCastling(castlingSide)) { continue; }
             return io::fail_char(is);
         }
         is.clear();
 
         if (auto parsed = io::read_colored<File>(is)) {
             auto [file, color] = *parsed;
-            if (positionSide(sideOf(color)).setValidCastling(file)) { continue; }
+            if (_(sideOf(color)).setValidCastling(file)) { continue; }
             return io::fail_char(is);
         }
         return is;
@@ -719,14 +719,14 @@ std::optional<std::pair<Square, Square>> UciPosition::readMove(istream& is) cons
     auto parsed = io::read<Square>(is);
     if (!parsed) { io::fail_pos(is, before); return std::nullopt; }
     Square from{ colorToMove_.is(White) ? *parsed : ~*parsed };
-    if (!MY.has(from)) { io::fail_pos(is, before); return std::nullopt; }
+    if (!_(My).has(from)) { io::fail_pos(is, before); return std::nullopt; }
 
     parsed = io::read<Square>(is);
     if (!parsed) { io::fail_pos(is, before); return std::nullopt; }
     Square to{ colorToMove_.is(White) ? *parsed : ~*parsed };
 
     // convert special moves (castling, promotion, ep) to the internal move format
-    if (MY.isPawn(from)) {
+    if (_(My).isPawn(from)) {
         if (from.isOn(Rank7)) {
             auto promoted = io::read<Officer>(is);
             if (!promoted || !io::is_token_end(is)) { io::fail_pos(is, before); return std::nullopt; }
@@ -736,7 +736,7 @@ std::optional<std::pair<Square, Square>> UciPosition::readMove(istream& is) cons
 
         if (!io::is_token_end(is)) { io::fail_pos(is, before); return std::nullopt; }
 
-        if (from.isOn(Rank5) && OP.enPassantPawns() && OP.sqEnPassant().file().is(to.file())) {
+        if (from.isOn(Rank5) && _(Op).enPassantPawns() && _(Op).sqEnPassant().file().is(to.file())) {
             to = {to.file(), Rank5};
         }
 
@@ -745,17 +745,17 @@ std::optional<std::pair<Square, Square>> UciPosition::readMove(istream& is) cons
 
     if (!io::is_token_end(is)) { io::fail_pos(is, before); return std::nullopt; }
 
-    if (MY.isKing(from)) {
-        if (MY.has(to)) { // Chess960 castling encoding
-            if (!MY.isCastling(to)) { io::fail_pos(is, before); return std::nullopt; }
+    if (_(My).isKing(from)) {
+        if (_(My).has(to)) { // Chess960 castling encoding
+            if (!_(My).isCastling(to)) { io::fail_pos(is, before); return std::nullopt; }
             return std::pair{to, from};
         }
         if (from.is(E1) && to.is(G1)) {
-            if (!MY.has(H1) || !MY.isCastling(H1)) { io::fail_pos(is, before); return std::nullopt; }
+            if (!_(My).has(H1) || !_(My).isCastling(H1)) { io::fail_pos(is, before); return std::nullopt; }
             return std::pair{H1, E1};
         }
         if (from.is(E1) && to.is(C1)) {
-            if (!MY.has(A1) || !MY.isCastling(A1)) { io::fail_pos(is, before); return std::nullopt; }
+            if (!_(My).has(A1) || !_(My).isCastling(A1)) { io::fail_pos(is, before); return std::nullopt; }
             return std::pair{A1, E1};
         }
     }
@@ -789,9 +789,9 @@ void UciPosition::playMoves(istream& is, Repetitions& repetitions) {
 
 // fast exit: return the first legal move found
 Move UciPosition::firstRootMove() const {
-    for (Pi pi : MY.any()) {
+    for (Pi pi : _(My).any()) {
         if (!bbMovesOf(pi)) { continue; }
-        return toMove(MY.sq(pi), bbMovesOf(pi).first());
+        return toMove(_(My).sq(pi), bbMovesOf(pi).first());
     }
     return {};
 }
