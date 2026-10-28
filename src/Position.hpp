@@ -5,17 +5,6 @@
 #include "PositionSide.hpp"
 #include "Score.hpp"
 
-// side to move
-#define MY positionSide(My)
-
-// opponent side
-#define OP positionSide(Op)
-
-// all occupied squares by both sides from the current side point of view
-#define OCCUPIED occupied(My)
-
-#define OP_OCCUPIED occupied(Op)
-
 // number of halfmoves without capture or pawn move
 class Rule50 {
     using _t = int;
@@ -123,23 +112,25 @@ class Position {
     template <Side::_t> void updateSliderAttacks(PiMask);
     template <Side::_t> void updateSliderAttacks(PiMask, PiMask);
 
+public: // public only for unit tests:
+    constexpr const PositionSide& _(Side side) const { return positionSide_[side]; }
 protected:
-    constexpr PositionSide& positionSide(Side side) { return positionSide_[side]; }
+    constexpr PositionSide& _(Side side) { return positionSide_[side]; }
 
-    // all occupied squares by both sides from the given side point of view
-    constexpr Bb occupied(Side side) const { return occupied_[side]; }
+    // both sides from occupied squares the given side point of view
+    constexpr Bb bbBoth(Side side) const { return occupied_[side]; }
 
     // myAttackers > opAttackers
     bool safeForMe(Square sq) const {
-        int myAttackers = MY.countAttackersTo(sq, OCCUPIED);
-        int opAttackers = OP.countAttackersTo(~sq, OP_OCCUPIED);
+        int myAttackers = _(My).countAttackersTo(sq, bbBoth(My));
+        int opAttackers = _(Op).countAttackersTo(~sq, bbBoth(Op));
         return myAttackers > opAttackers;
     }
 
     // opAttackers > myAttackers
     bool safeForOp(Square sq) const {
-        int myAttackers = MY.countAttackersTo(sq, OCCUPIED);
-        int opAttackers = OP.countAttackersTo(~sq, OP_OCCUPIED);
+        int myAttackers = _(My).countAttackersTo(sq, bbBoth(My));
+        int opAttackers = _(Op).countAttackersTo(~sq, bbBoth(Op));
         return opAttackers > myAttackers;
     }
 
@@ -170,7 +161,7 @@ public:
     void makeMove(Square, Square);
 
     // [0..6] startpos = 6, queens exchanged = 4, R vs R endgame = 1
-    constexpr auto gamePhase() const { return Material::gamePhase(MY.material(), OP.material()); }
+    constexpr auto gamePhase() const { return Material::gamePhase(_(My).material(), _(Op).material()); }
 
 // initial position setup in class UciPosition:
 
@@ -182,9 +173,6 @@ public:
 
     // number of halfmoves since last capture or pawn move
     constexpr Rule50 rule50() const { return rule50_; }
-
-// public only for unit tests:
-    constexpr const PositionSide& positionSide(Side side) const { return positionSide_[side]; }
 
     // my passed pawns
     Bb bbPassedPawns() const;
