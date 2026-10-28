@@ -288,11 +288,11 @@ void PositionSide::clearEnPassantKillers() {
     traits.clearEnPassants();
 }
 
-bool PositionSide::isPinned(Bb bbBoth) const {
+bool PositionSide::isKingDiscovered(Bb bbBoth) const {
     for (Pi pinner : pinners()) {
         Bb pinLine = ::inBetween(opKing, sq(pinner));
         assert (pinLine);
-        if (!pinLine.has(bbBoth)) {
+        if (!bbBoth.has(pinLine)) {
             return true;
         }
     }

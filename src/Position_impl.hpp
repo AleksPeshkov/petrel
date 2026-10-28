@@ -43,13 +43,13 @@ void Position::setLegalEnPassant(Square ep) {
     if (!bbKillers) { return; }
 
     // discovered check
-    if (_(My).isPinned(bbBoth(My))) { assert (_(My).checkers() % PiMask{_(My).pi(ep)}); return; }
+    if (_(My).isKingDiscovered(bbBoth(My))) { assert (_(My).checkers() % PiMask{_(My).pi(ep)}); return; }
     assert (!(_(My).checkers() % PiMask{_(My).pi(ep)}));
 
     for (Square from : bbKillers) {
         assert (from.isOn(Rank4));
 
-        if (!_(My).isPinned(bbBoth(My) - Bb{from} + Bb{to} - Bb{ep})) {
+        if (!_(My).isKingDiscovered(bbBoth(My).hop(from, to) - Bb{ep})) {
             _(My).setEnPassantVictim(ep);
             _(Op).setEnPassantKiller(~from);
         }
