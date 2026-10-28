@@ -4,28 +4,28 @@
 #ifndef NDEBUG
 #endif
 
-void PositionSide::swap(PositionSide& MY, PositionSide& OP) {
+void PositionSide::swap(PositionSide& _My, PositionSide& _Op) {
     using std::swap;
-    swap(MY.attacks_, OP.attacks_);
-    swap(MY.types, OP.types);
-    swap(MY.traits, OP.traits);
-    swap(MY.squares, OP.squares);
-    swap(MY.bbSide_, OP.bbSide_);
-    swap(MY.bbPawns_, OP.bbPawns_);
-    swap(MY.bbPawnAttacks_, OP.bbPawnAttacks_);
-    swap(MY.material_, OP.material_);
-    swap(MY.opKing, OP.opKing);
+    swap(_My.attacks_, _Op.attacks_);
+    swap(_My.types, _Op.types);
+    swap(_My.traits, _Op.traits);
+    swap(_My.squares, _Op.squares);
+    swap(_My.bbSide_, _Op.bbSide_);
+    swap(_My.bbPawns_, _Op.bbPawns_);
+    swap(_My.bbPawnAttacks_, _Op.bbPawnAttacks_);
+    swap(_My.material_, _Op.material_);
+    swap(_My.opKing, _Op.opKing);
 }
 
-void PositionSide::finalSetup(PositionSide& MY, PositionSide& OP) {
-    MY.setOpKing(~OP.sqKing());
-    OP.setOpKing(~MY.sqKing());
+void PositionSide::finalSetup(PositionSide& _My, PositionSide& _Op) {
+    _My.setOpKing(~_Op.sqKing());
+    _Op.setOpKing(~_My.sqKing());
 
-    MY.setLeaperAttacks();
-    OP.setLeaperAttacks();
+    _My.setLeaperAttacks();
+    _Op.setLeaperAttacks();
 }
 
-int PositionSide::countAttackersTo(Square sq0, Bb occupied) const {
+int PositionSide::countAttackersTo(Square sq0, Bb bbBoth) const {
     auto attackers = attackersTo(sq0);
 
     int count = attackers.popcount();
@@ -48,18 +48,18 @@ int PositionSide::countAttackersTo(Square sq0, Bb occupied) const {
     for (Pi pi1 : sliders1) {
         Square sq1{sq(pi1)};
 
-        Bb candidates{};
+        Bb bbCandidates{};
         for (Pi pi2 : sliders2) {
             Square sq2{sq(pi2)};
             if (::inBetween(sq0, sq2).has(sq1)) {
-                candidates += Bb{sq2};
+                bbCandidates += Bb{sq2};
                 sliders2 -= PiMask{pi2};
             }
         }
 
         // triple battery possible
-        for (auto sq2 : candidates) {
-            if ((::inBetween(sq2, sq1) & (occupied - candidates)).isNone()) {
+        for (Square sq2 : bbCandidates) {
+            if ((::inBetween(sq2, sq1) & (bbBoth - bbCandidates)).isNone()) {
                 ++count;
             }
         }
@@ -238,7 +238,7 @@ void PositionSide::updateSliders(PiMask affectedSliders, Bb occupiedBb) {
     Hyperbola blockers{ occupiedBb };
 
     for (Pi pi : affectedSliders) {
-        Bb attack = blockers.attack(Slider{*piece(pi)}, sq(pi));
+        Bb attack = blockers.bbAttack(Slider{*piece(pi)}, sq(pi));
         attacks_.set(pi, attack);
 
         assert (!attack.has(opKing)); // king cannot be left in check
@@ -253,7 +253,7 @@ void PositionSide::updateSlidersCheckers(PiMask affectedSliders, Bb occupiedBb) 
     Hyperbola blockers{ occupiedBb - Bb{opKing} };
 
     for (Pi pi : affectedSliders) {
-        Bb attack = blockers.attack(Slider{*piece(pi)}, sq(pi));
+        Bb attack = blockers.bbAttack(Slider{*piece(pi)}, sq(pi));
         attacks_.set(pi, attack);
 
         if (attack.has(opKing)) {
@@ -288,11 +288,11 @@ void PositionSide::clearEnPassantKillers() {
     traits.clearEnPassants();
 }
 
-bool PositionSide::isPinned(Bb occupied) const {
+bool PositionSide::isPinned(Bb bbBoth) const {
     for (Pi pinner : pinners()) {
         Bb pinLine = ::inBetween(opKing, sq(pinner));
         assert (pinLine.isAny());
-        if (pinLine.isNone(occupied)) {
+        if (pinLine.isNone(bbBoth)) {
             return true;
         }
     }
