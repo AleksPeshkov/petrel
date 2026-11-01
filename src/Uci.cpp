@@ -914,14 +914,14 @@ void Uci::fen(ostream& os, const Position& pos, Ply ply) const {
 ostream& Uci::info_pv(ostream& os) const {
     os << pv.score();
 
-    auto* pvMoves = pv.moves();
-    if (pvMoves->isNone()) { return os; } // empty PV (no legal moves at root)
+    auto pvSize{ pv.size() };
+    if (pvSize.isNone()) { return os; } // empty PV (no legal moves at root)
 
     os << " pv";
     {
         Color color{ colorToMove() };
-        for (Move move; (move = *pvMoves++).isAny(); ) {
-            ::move(os, move, color, chessVariant());
+        for (Ply ply; ply < pvSize; ++ply) {
+            ::move(os, pv.move(ply), color, chessVariant());
             color = ~color;
         }
     }
@@ -1042,7 +1042,7 @@ void Uci::setoption() {
     if (consume("Move Overhead")) {
         consume("value");
 
-        TimeInterval moveOverhead{0};
+        TimeInterval moveOverhead{};
         inputLine >> moveOverhead;
         go_.moveOverhead = std::max(moveOverhead, UciLimits::MoveOverheadDefault);
 
@@ -1228,27 +1228,27 @@ void Uci::setPositionMoves() {
 
         Score score{};
         if (ttEntry.bound().is(ExactBound)) {
-            score = ttEntry.score(0_ply);
+            score = ttEntry.score({});
         }
 
-        pv.set(position_.toMove(ttMove), score);
+        pv.newSearch(position_.toMove(ttMove), score);
         return;
     } while (false);
 
     // TT miss
-    pv.set(position_.firstRootMove()); // some legal move in worst case
+    pv.newSearch(position_.firstRootMove()); // some legal move in worst case
 }
 
 void Uci::savePv() {
     // clone position
     PositionMoves pos{position_};
 
-    Ply   ply   = {};
     Ply   depth = pv.depth();
     Score score = pv.score();
-    auto* pvMoves = pv.moves();
+    auto pvSize = pv.size();
 
-    for (Move move; (move = *pvMoves++).isAny();) {
+    for (Ply ply; ply < pvSize; ++ply) {
+        auto move = pv.move(ply);
         assert (score.isOk(ply));
         assert (pos.isPseudoLegal(move));
 
@@ -1262,7 +1262,6 @@ void Uci::savePv() {
         pos.makeMove(move.from(), move.to());
         score = -score;
         depth -= 1_ply;
-        ply += 1_ply;
     }
 }
 
@@ -1425,7 +1424,7 @@ void Uci::info_bestmove() {
     }
 
     ob << "bestmove"; move(ob, pv.move());
-    if (go_.canPonder && pv.move(1_ply).isAny()) {
+    if (go_.canPonder && pv.size() > 1_ply) {
         ob << " ponder"; move(ob, pv.move(1_ply), 1_ply);
     }
 
@@ -1517,7 +1516,7 @@ void Uci::bench(std::string_view goLimits) {
     node_count_t ttHits{0};
 
     node_count_t benchNodes{0};
-    TimeInterval benchTime{0};
+    TimeInterval benchTime{};
 
     for (auto pos : positions) {
         auto fen{pos[0]};

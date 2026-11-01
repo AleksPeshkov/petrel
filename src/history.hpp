@@ -131,72 +131,147 @@ public:
 };
 
 class CACHE_ALIGN PrincipalVariation {
-    // final PV size + triangular arrays of subPVs (including final null moves)
-    static constexpr auto triangularArraySize = Ply::size() + Ply::size()*(Ply::size()+1) / 2;
+    // max moves for plies 0..63: 1 + 2 + ... + 64 = 2080, plus 1 for first unallocated sentinel
+    static constexpr auto triangularArraySize = Ply::size() * (Ply::size()+1) / 2 + 1;
+    struct PvIndex : ::Index<PvIndex, triangularArraySize, u16_t> { constexpr PvIndex (_t v = 0) : Index{v} {} };
+
+    Ply depth_; // latest iteration PV depth
+    Score score_; // latest iteration PV root score
+
+    Ply horizonPly_; // last allocated ply (0..63); pvIndex_[horizonPly_] points to first unallocated move
+    array<PvIndex, Ply> pvIndex_; // ply moves located at pv_[pvIndex_[ply-1] .. pvIndex[ply]); ply == 0 starts at pv_[0]
+    array<Move, PvIndex> pv_; // allocated [0 .. pvIndex_[horizonPly_])
+
 public:
-    struct PvIndex : ::Index<PvIndex, triangularArraySize> { constexpr PvIndex (_t v = 0) : Index{v} {} };
+    PrincipalVariation () { newSearch({}); }
 
-private:
-    array<Move, PvIndex> pv_;
+    constexpr void assertOk() const {
+        assert (size() >= 1_ply);
+        assert (score_.isOk());
+        assert (pvIndex_[{}] >= PvIndex{1});
 
-    Ply depth_; // latest PV iteration depth
-    Score score_; // latest PV score
+        // Root move can only be empty when PV is completely uninitialized (no score, depth 0)
+        assert (pv_[{}].isAny() || (score_.isNone() && size() == 1_ply && depth_.isNone()));
 
-public:
-    constexpr PrincipalVariation () {
-        pv_[{}] = {};
-        pv_[{1}] = {};
-        depth_ = {};
-        score_ = {};
-    }
+        // Any non-zero depth requires a valid root move and score
+        assert ((pv_[{}].isAny() && score_.isAny()) || depth_.isNone());
 
-    // clear child PV space: pv_[i] = {}
-    void clear(PvIndex i) { pv_[i] = {}; }
-
-    /// set parent PV move and copy child PV
-    /// @return Index of space past PV
-    PvIndex set(PvIndex parent, Move childMove, PvIndex childPv) {
-        auto from = childPv;
-        auto to   = parent;
-
-        pv_[to++] = childMove;
-        if (from == to) {
-            // no need to copy, but still needs to find move list end
-            while ((pv_[to++]).isAny()) {}
-        } else {
-            assert (from > to);
-            // copies null move terminated move list (including last null)
-            while ((pv_[to++] = pv_[from++]).isAny()) {}
+        // Every move in the root PV chunk [0 .. size()) must be valid when root move is present
+        if (pv_[{}].isAny()) {
+            for (Ply p{}; p < size(); ++p) {
+                assert (pv_[{*p}].isAny());
+            }
         }
 
-        return to; // new childPv
+        // Triangular index monotonicity across active horizon [0 .. horizonPly_]
+        for (Ply p; p < horizonPly_; ++p) {
+            assert (pvIndex_[p] < pvIndex_[p + 1_ply]);
+        }
+        assert (pvIndex_[horizonPly_] <= PvIndex{triangularArraySize - 1});
     }
 
-    /// set root PV depth, score and PV moves
-    /// @return Index of space past PV
-    PvIndex set(Ply depth, Score score, Move bestRootMove, PvIndex childPv) {
-        depth_ = depth;
+    // init with one-move PV or Move{} for clever optimization
+    constexpr void newSearch(Move rootMove, Score score = {}) {
+        assert (rootMove.isAny() || score.isNone());
+
+        depth_ = {};
         score_ = score;
-        return set({}, bestRootMove, childPv);
+
+        horizonPly_ = {};
+        pvIndex_[{}] = {1};
+        pv_[{}] = rootMove;
+
+        assertOk();
     }
 
-    void set(Move bestRootMove) {
-        *this = {};
-        pv_[{}] = bestRootMove;
-        pv_[{1}] = {};
+    // update PV
+    constexpr void clear(Ply childPly) {
+        // horizon shrinking
+        assert (childPly.isAny());
+        auto parentPly = childPly-1_ply;
+        if (horizonPly_ > parentPly) { horizonPly_ = parentPly; }
     }
 
-    void set(Move bestRootMove, Score score) {
-        set(bestRootMove);
-        score_ = score;
+    // update PV
+    void set(Ply ply, Move plyBestMove) {
+        assert (plyBestMove.isAny());
+
+        // horizon growing case
+        if (horizonPly_ < ply) {
+            auto free = pvIndex_[horizonPly_];
+
+            while (horizonPly_ < ply-1_ply) {
+                // allocate space for clever optimization
+                pv_[free++] = {};
+                // build frontier pvIndex invariant
+                pvIndex_[++horizonPly_] = free;
+            }
+            assert (horizonPly_ == ply-1_ply);
+
+            // frontier childPV is always empty
+            pv_[free++] = plyBestMove;
+            pvIndex_[++horizonPly_] = free;
+            assertOk();
+            return;
+        }
+        assert (horizonPly_ >= ply);
+
+        // clever optimization, we always reserve space for ply move
+        auto to{ ply.isNone() ? PvIndex{} : pvIndex_[ply-1_ply] };
+        pv_[to++] = plyBestMove;
+
+        if (horizonPly_ == ply) {
+            // childPly is horizonPly, so childPv is empty
+            pvIndex_[horizonPly_] = to;
+            assertOk();
+            return;
+        }
+
+        // horizon shrinking after childPv collapsing
+        assert (horizonPly_ > ply);
+        horizonPly_ = ply;
+
+        auto from = pvIndex_[ply]; // childPv begin (childPly = ply+1)
+        auto free = pvIndex_[ply+1_ply]; // childPv end (first unallocated move after childPv)
+        assert (from < free);
+
+        if (pv_[from].isNone()) {
+            assert (+from + 1 == +free);
+            // childPv is null move, rare case of empty childPV
+            pvIndex_[horizonPly_] = to;
+            assertOk();
+            return;
+        }
+
+        if (to == from) {
+            // clever optimization, childPv already in place, no need to move pv_
+            // childPV end becomes the first unallocated move
+            pvIndex_[horizonPly_] = free;
+            assertOk();
+            return;
+        }
+        assert (to < from);
+
+        // rare case when we have to move pv_ content
+        while (from < free) { pv_[to++] = pv_[from++]; }
+
+        // moved childPV end becomes the first unallocated move
+        pvIndex_[horizonPly_] = to;
+        assertOk();
     }
 
-    void set(Ply depth) { depth_ = depth; }
+    constexpr void set(Ply depth) { depth_ = depth; }
+    constexpr void set(Score score) { score_ = score; }
+    constexpr Ply depth() const { return depth_; }
+    constexpr Score score() const { return score_; }
 
-    const auto* moves() const { return &pv_[{}]; }
-    auto move(Ply ply = {}) const { return pv_[PvIndex{+ply}]; }
-    auto depth() const { return depth_; }
-    auto score() const { return score_; }
+    constexpr Ply size() const { return Ply{ +pvIndex_[{}] }; } // root chunk size
+    constexpr Move move(Ply ply = {}) const {
+        assert (ply < size());
+        auto move = pv_[{*ply}];
+        assert (move.isAny() || ply.isNone());
+        return move;
+    }
 };
 
 template <int Size>

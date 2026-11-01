@@ -289,6 +289,7 @@ struct Ply : Index<Ply, 64, u8_t> {
     constexpr explicit Ply(int n) : Index{static_cast<_t>(n)} {  assertOk(); }
     friend constexpr Ply operator""_ply(unsigned long long);
 
+    constexpr _t operator * () const { return v_; } // static_cast<_t>(v_)
     constexpr bool isNone() const { return v_ == 0; }
     constexpr bool isAny() const { return !isNone(); }
 
