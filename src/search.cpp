@@ -90,7 +90,6 @@ ReturnStatus SearchLimits::updateTimeStrategy(const PrincipalVariation& pv) {
 void Node::clearNode() {
     assert (hasParent());
     pvPly = parent().isPv() ? ply : parent().pvPly;
-    pvIndex = PrincipalVariation::PvIndex{+parent().pvIndex + 1};
     beta = parent().alpha.toBeta();
     assert (parent().beta.toAlpha() <= beta.minus1());
     alpha = isPv() ? parent().beta.toAlpha() : beta.minus1();
@@ -180,19 +179,18 @@ ReturnStatus Node::negamax(Ply R) {
         assert (currentMove.isAny()); // null move in PV is not allowed
         bestMove = currentMove;
 
-        if (!isRoot()) {
-            child().pvIndex = the_uci.pv.set(pvIndex, bestMove, child().pvIndex);
-        } else {
-            // unfinished iteration, so report depth-1
-            pvIndex = the_uci.pv.set(depth - 1_ply, score, bestMove, child().pvIndex);
-            child().pvIndex = PrincipalVariation::PvIndex{+pvIndex+1};
+        the_uci.pv.set(ply, bestMove);
+
+        if (isRoot()) {
+            the_uci.pv.set(depth-1_ply); // unfinished iteration, so report depth-1
+            the_uci.pv.set(score);
 
             RETURN_IF_STOP (the_uci.limits.updateTimeStrategy(the_uci.pv));
 
             if (depth > 1_ply) { the_uci.info_pv(); }
         }
 
-        alpha = childScore;
+        alpha = score;
         assert (alpha < beta);
         if (MateIn1 <= alpha) {
             saveHistory();
@@ -687,7 +685,7 @@ void Node::childMove(Square from, Square to) {
     });
 
     childZHash = ply <= 1_ply || shouldResetZHash ? ZHash{} : ZHash{ parent().zHash(), parent().z() };
-    the_uci.pv.clear(pvIndex);
+    if (parent().isPv()) { the_uci.pv.clear(ply); }
 }
 
 constexpr Ply Node::finalR(Ply R) const {
