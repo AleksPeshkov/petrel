@@ -1247,7 +1247,7 @@ void Uci::savePv() {
         assert (pos.isPossibleMove(move));
         auto eval = pos.inCheck() ? Score{} : pos.evaluate();
 
-        TtEntry ttEntry{ pos.z(), eval, score.tt(ply), ExactBound, depth, move.ttMove() };
+        TtEntry ttEntry{ pos.z(), eval, score.toPly(ply), ExactBound, depth, move.ttMove() };
         ttEntry.write( The_transpositionTable.addr<TtEntry>(pos.z()) );
 
         pos.makeMove(move.from(), move.to());

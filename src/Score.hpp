@@ -96,9 +96,12 @@ public:
     static constexpr Score mateLoss(Ply ply) { return Score{static_cast<_t>(MateLoss + +ply)}; } // MateLoss + ply
     static constexpr Score mateWin(Ply ply)  { return Score{static_cast<_t>(MateWin - +ply)}; } // MateWin - ply
 
-    constexpr bool isNone() const { assert (v_ == NoScore || isAny()); return v_ == NoScore; }
     constexpr bool isAny() const { return MateLoss <= v_ && v_ <= MateWin; } // MateLoss <= v_ <= MateWin
+    constexpr bool isNone() const { assert (v_ == NoScore || isAny()); return v_ == NoScore; }
     constexpr bool isEval() const { assert (isAny()); return MinEval <= v_ && v_ <= MaxEval; } // MinEval <= v_ <= MaxEval
+
+    friend constexpr bool operator == (Arg a, Arg b) { assert (a.isAny()); assert (b.isAny()); return a.v_ == b.v_; }
+    friend constexpr auto operator <=> (Arg a, Arg b) { assert (a.isAny()); assert (b.isAny()); return a.v_ <=> b.v_; }
     constexpr bool isOk(Ply ply) const { assert (isAny()); return mateLoss(ply) <= *this && *this < mateWin(ply); }
 
     // 1_ply || 1_cp
@@ -126,19 +129,8 @@ public:
         return clampEval(a.v_ - b.v_);
     }
 
-    friend constexpr bool operator == (Arg a, Arg b) {
-        assert (MateLoss <= a.v_); assert (a.v_ <= MateWin);
-        assert (MateLoss <= b.v_); assert (b.v_ <= MateWin);
-        return a.v_ == b.v_;
-    }
-
-    friend constexpr bool operator < (Arg a, Arg b) {
-        assert (MateLoss <= a.v_); assert (a.v_ <= MateWin);
-        assert (MateLoss <= b.v_); assert (b.v_ <= MateWin);
-        return a.v_ < b.v_;
-    }
-
-    constexpr Score tt(Ply ply) const {
+    // rebase from search root mate distance to ply relative
+    constexpr Score toPly(Ply ply) const {
         auto v = v_;
         assert (v != NoScore); assert (MateLoss <= v); assert (v < MateWin);
 
@@ -154,7 +146,7 @@ public:
         return Score{v};
     }
 
-    constexpr Score fromTt(Ply ply) {
+    constexpr Score fromTt(Ply ply) const {
         auto v = v_;
 
         if (!isAny()) { return {}; } // invalid TT entry

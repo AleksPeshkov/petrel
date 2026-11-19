@@ -735,7 +735,7 @@ void Node::saveNode() {
     assert ((inCheck() && eval.isNone()) || (!inCheck() && eval.isEval() /*&& eval == evaluate()*/));
     assert (score.isOk(ply));
 
-    TtEntry{ z(), eval, score.tt(ply), bound, depth, bestMove.ttMove() }.write(tt);
+    TtEntry{ z(), eval, score.toPly(ply), bound, depth, bestMove.ttMove() }.write(tt);
 }
 
 void Node::saveHistory() {
