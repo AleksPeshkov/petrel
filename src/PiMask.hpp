@@ -8,13 +8,9 @@
 
 #endif
 
+#include "simd128.hpp"
 #include "Index.hpp"
-#include "bitops128.hpp"
 #include "BitArray.hpp"
-
-constexpr u8_t u8(u8x16_t v, int i) {
-    return std::bit_cast<std::array<u8_t, 16>>(v)[i];
-}
 
 #ifndef NEON_VECTOR
 
@@ -22,7 +18,7 @@ constexpr int mask(u8x16_t v) {
     if (std::is_constant_evaluated()) {
         int result = 0;
         for (int i = 0; i < 16; ++i) {
-            result |= (::u8(v, i) >> 7) << i;
+            result |= (extract(v, i) >> 7) << i;
         }
         return result;
     /*
@@ -166,7 +162,10 @@ public:
     static constexpr PieceSet end() { return PieceSet::end(); }
 
     friend ostream& operator << (ostream& os, PiMask mask) {
-        return os << std::hex << PieceSet{mask}.v();
+        auto flags{ os.flags() };
+        os << std::hex << PieceSet{mask}.v();
+        os.flags(flags);
+        return os;
     }
 };
 
@@ -179,15 +178,14 @@ class PiSquare {
         u8x16_t u8x16;
     };
 
+    static constexpr auto splat(Square sq) { return ::splat<u8x16_t>(+sq); }
+    static constexpr auto none() { return ::splat<u8x16_t>(Square::none()); }
+
     constexpr bool has(Pi pi) const { return square[pi] != Square::none(); }
-    constexpr PiMask at(Square sq) const { return PiMask{u8x16 == ::u8x16x(*sq)}; }
+    constexpr PiMask at(Square sq) const { return PiMask{u8x16 == splat(*sq)}; }
 
 public:
-    constexpr PiSquare () {
-        for (auto pi : range<Pi>()) {
-            square[pi] = Square::none();
-        }
-    }
+    constexpr PiSquare () { u8x16 = none(); }
 
     constexpr bool isOk(Pi _pi) const { return has(_pi) && pi(square[_pi]) == _pi; }
 
@@ -222,12 +220,12 @@ public:
     constexpr Square sq(Pi pi) const { assertOk(pi); return square[pi]; }
     constexpr Pi pi(Square sq) const { assert (at(sq)); return at(sq).pi(); }
 
-    constexpr PiMask any() const { return PiMask{u8x16 != ::u8x16x(Square::none())}; }
+    constexpr PiMask any() const { return PiMask{u8x16 != none()}; }
 
     constexpr PiMask any(Rank rank) const {
         return PiMask{
-            (u8x16 & ::u8x16x( static_cast<_t>(Square::none() ^ static_cast<_t>(File::mask())) ))
-            == ::u8x16x( *Square{static_cast<File::_t>(0), rank} )
+            (u8x16 & ::splat<u8x16_t>( Square::none() ^ static_cast<_t>(File::mask()) ))
+            == splat( Square{static_cast<File::_t>(0), rank} )
         };
     }
 };
@@ -259,18 +257,17 @@ class PiType {
         u8x16_t u8x16;
     };
 
+    static constexpr auto splat(_t e) { return ::splat<u8x16_t>(e); }
+    static constexpr auto none() { return splat(None); }
+
     constexpr _t element(Piece piece) const { return static_cast<_t>(::singleton<u8_t>(+piece)); }
 
     constexpr bool has(Pi pi, _t e) const { assertOk(pi); return (static_cast<u8_t>(type[pi]) & static_cast<u8_t>(e)) != 0; }
     constexpr bool is(Pi pi, Piece piece) const { assertOk(pi); return has(pi, element(piece)); }
-    constexpr PiMask any(_t e) const { return PiMask::any(u8x16 & ::u8x16x(e)); }
+    constexpr PiMask any(_t e) const { return PiMask::any(u8x16 & splat(e)); }
 
 public:
-    constexpr PiType () {
-        for (auto pi : range<Pi>()) {
-            type[pi] = None;
-        }
-    }
+    constexpr PiType () { u8x16 = none(); }
 
     constexpr bool isOk(Pi pi) const { return has(pi) && ::isSingleton(static_cast<u8_t>(type[pi])); }
 
@@ -343,8 +340,11 @@ class PiTrait {
         u8x16_t u8x16;
     };
 
-    constexpr PiMask any(_t e) const { return PiMask::any(u8x16 & ::u8x16x(static_cast<u8_t>(e))); }
-    constexpr void clear(_t e) { u8x16 &= ::u8x16x(0xff ^ static_cast<u8_t>(e)); }
+    static constexpr auto splat(_t e) { return ::splat<u8x16_t>(e); }
+    static constexpr auto none() { return splat(None); }
+
+    constexpr PiMask any(_t e) const { return PiMask::any(u8x16 & splat(e)); }
+    constexpr void clear(_t e) { u8x16 &= splat(static_cast<_t>(0xff ^ e)); }
 
     constexpr bool has(Pi pi, _t e) const {
         return (static_cast<u8_t>(trait[pi]) & static_cast<u8_t>(e)) != 0;
@@ -359,11 +359,7 @@ class PiTrait {
     }
 
 public:
-    constexpr PiTrait () {
-        for (auto pi : range<Pi>()) {
-            trait[pi] = None;
-        }
-    }
+    constexpr PiTrait () { u8x16 = none(); }
 
     constexpr void clear(Pi pi) { trait[pi] = None; }
     constexpr bool has(Pi pi) const { return trait[pi] != None; }
@@ -425,6 +421,8 @@ class PiOrder {
         u8x16_t u8x16;
     };
 
+    static constexpr auto splat(Pi pi) { return ::splat<u8x16_t>(+pi); }
+
     static constexpr ShuffleToFront shuffleToFront{};
     static constexpr u8x16_t ordered = shuffleToFront[Pi{static_cast<Pi::_t>(0)}];
 
@@ -432,7 +430,7 @@ class PiOrder {
         // check all values [0, 15] are represented
         u32_t mask = 0;
         for (int i = 0; i < 16; ++i) {
-            mask |= ::singleton<int>(::u8(u8x16, i));
+            mask |= ::singleton<int>(extract(u8x16, i));
         }
         return ::popcount(mask) == 16;
     }
@@ -450,7 +448,7 @@ public:
 
     PiOrder& forward(Pi pi) {
         // find index of pi in the shuffled vector
-        PiMask mask = PiMask{u8x16 == ::u8x16x(+pi)};
+        PiMask mask = PiMask{u8x16 == splat(pi)};
         // shuffle selected pi to the first position
         u8x16 = ::shuffle(u8x16, std::bit_cast<u8x16_t>(shuffleToFront[mask.pi()]));
         assertOk();
