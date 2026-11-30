@@ -1,3 +1,4 @@
+use std::f64::consts::PI;
 use acyclib::device::tensor::rng;
 use bullet_lib::{
     game::inputs::Chess768hm,
@@ -163,23 +164,25 @@ fn main() {
         assert!(cos_start_sb + 1 < exp_start_sb && exp_start_sb < exp_final_sb, "Invalid superbatch bounds");
         assert!(exp_final_lr < exp_initial_lr && exp_initial_lr < cos_initial_lr, "Invalid LR values");
 
-        // All durations (_ds) are measured from a single origin: cos_start_sb
+        // Relative duration from cosine origin to the handoff point
         let exp_start_ds = exp_start_sb - cos_start_sb;
 
-        // Normalized cosine drop ratio in [0.0, 1.0] after elapsed_ds out of period_ds.
-        // Maps progress (elapsed_ds / period_ds) to phase angle in [0, pi], then computes sin^2(angle / 2).
+        // Half-cosine basis: 0.5 * (1 - cos(pi * t / T)) = sin^2(0.5 * pi * t / T) in [0, 1]
         fn cos_decay(elapsed_ds: usize, period_ds: usize) -> f64 {
-            let half_angle_rad = 0.5 * std::f64::consts::PI * (elapsed_ds as f64) / (period_ds as f64);
+            let half_angle_rad = 0.5 * PI * (elapsed_ds as f64) / (period_ds as f64);
             half_angle_rad.sin().powi(2)
         }
 
-        // Computes cosine LR at cos_end_ds, constrained so the curve passes through exp_initial_lr at exp_start_ds
+        // C0 value continuity: solves L0 - (L0 - L_end) * f(t_j) = L_j for virtual baseline L_end
         let cos_lr = |cos_end_ds: usize| -> f64 {
             let end_decay = cos_decay(exp_start_ds, cos_end_ds);
             cos_initial_lr - (cos_initial_lr - exp_initial_lr) / end_decay
         };
 
+        // Backward extrapolation of exponential curve one step before junction: L_j * (L_j / L_f)^(1 / T_exp)
         let exp_junction_lr = exp_initial_lr * (exp_initial_lr / exp_final_lr).powf(1.0 / (exp_final_sb - exp_start_sb) as f64);
+
+        // Discrete C1 slope mismatch: |L_cos(t_j - 1) - L_exp(t_j - 1)| given L_cos(t_j) = L_exp(t_j)
         let junction_error_lr = |cos_end_ds: usize, cos_end_lr: f64| -> f64 {
             let junction_ds = exp_start_ds - 1;
             let junction_decay = cos_decay(junction_ds, cos_end_ds);
@@ -187,7 +190,7 @@ fn main() {
             (cos_junction_lr - exp_junction_lr).abs()
         };
 
-        // Linear search for the superbatch with the smallest error
+        // Minimizes discrete first-derivative error over integer virtual periods T >= t_j
         let mut cos_end_ds = exp_start_ds;
         let mut cos_end_lr = cos_lr(cos_end_ds);
         let mut error = junction_error_lr(cos_end_ds, cos_end_lr);
@@ -230,37 +233,73 @@ fn main() {
     trainer.optimiser.set_params_for_weight("l1w",  AdamWParams{ decay: 0.02,  beta1: 0.95, beta2: 0.9999, min_weight: -MW1, max_weight: MW1 });
 
     let start_superbatch = 1;
-    let exp_start_sb = 101;
-    let exp_half_life_sb = 10;
-    let exp_packs = 2;
-    let exp_final_sb = exp_start_sb + exp_half_life_sb * exp_packs as usize;
+    let exp_final_sb = 241; // 240 total
+    let cos_initial_lr: f64 = 8e-4;
+    let exp_final_lr: f64 = 4e-6;
 
-    let exp_initial_lr: f64 = 2.5e-5;
-    let exp_final_lr = exp_initial_lr * 0.5_f64.powi(exp_packs);
+    let exp_initial_lr = cos_initial_lr * 0.5;
+    let total_ds = (exp_final_sb - start_superbatch) as f64;
+    let num_halvings = (exp_initial_lr / exp_final_lr).log2();
+
+    // Continuous C^2 ratio: T_cos / T_half = pi / (2 * ln(2))
+    let c2_factor = PI / (2.0 * 2.0_f64.ln());
+    let implied_half_life = total_ds / (c2_factor + num_halvings);
+
+    // Exact discrete secant bound: 1 + sin(pi / (2 * t_j)) >= (L_j / L_f)^(1 / T_exp)
+    let exp_step_ratio = 2.0_f64.powf(1.0 / implied_half_life);
+    let max_discrete_cos_ds = PI / (2.0 * (exp_step_ratio - 1.0).asin());
+    let exp_start_sb = start_superbatch + max_discrete_cos_ds.floor() as usize;
 
     let (cos_lr_schedule, exp_lr_schedule) = find_lr_schedules(
         start_superbatch, exp_start_sb, exp_final_sb,
-        8e-4, exp_initial_lr, exp_final_lr,
+        cos_initial_lr, exp_initial_lr, exp_final_lr,
     );
 
     let cos_schedule = TrainingSchedule {
-        net_id: "b".to_string(),
+        net_id: "b240".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps { batch_size, batches_per_superbatch, start_superbatch, end_superbatch: exp_start_sb - 1 },
         wdl_scheduler: wdl::ConstantWDL { value: 0.0 },
         lr_scheduler: cos_lr_schedule,
-        save_rate: 1,
+        save_rate: 10,
     };
-    //trainer.load_from_checkpoint("checkpoints/b-12/");
     trainer.run(&cos_schedule, &settings, &data_loader);
 
     let exp_schedule = TrainingSchedule {
-        net_id: "b".to_string(),
+        net_id: "b240".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps { batch_size, batches_per_superbatch, start_superbatch: exp_start_sb, end_superbatch: exp_final_sb - 1 },
         wdl_scheduler: wdl::ConstantWDL { value: 0.0 },
         lr_scheduler: exp_lr_schedule,
-        save_rate: 1,
+        save_rate: 10,
     };
     trainer.run(&exp_schedule, &settings, &data_loader);
+
+/*
+    let extra_sb = 40;
+    let tail_start_sb = exp_final_sb;
+    let tail_final_sb = tail_start_sb + extra_sb;
+
+    // Preserves constant logarithmic slope: L(t + dt) = L(t) * (L_f / L_i)^(dt / T_exp)
+    let tail_final_lr = exp_final_lr
+        * (exp_final_lr / exp_initial_lr).powf(extra_sb as f64 / (exp_final_sb - exp_start_sb) as f64);
+
+    let tail_lr_schedule = lr::RangedExponentialDecayLR {
+        start_superbatch: tail_start_sb,
+        end_superbatch: tail_final_sb,
+        initial_lr: exp_final_lr as f32,
+        final_lr: tail_final_lr as f32,
+    };
+
+    let tail_schedule = TrainingSchedule {
+        net_id: "999".to_string(),
+        eval_scale: data_set_eval_scale,
+        steps: TrainingSteps { batch_size, batches_per_superbatch, start_superbatch: tail_start_sb, end_superbatch: tail_final_sb - 1 },
+        wdl_scheduler: wdl::ConstantWDL { value: 0.0 },
+        lr_scheduler: tail_lr_schedule,
+        save_rate: 10,
+    };
+    //trainer.load_from_checkpoint("checkpoints/b-12/");
+    trainer.run(&tail_schedule, &settings, &data_loader);
+*/
 }
