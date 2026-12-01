@@ -143,6 +143,13 @@ private:
         return result;
     }
 
+    // isFresh() is true if entryAge == this or previous (i.e. entry.next() == this) and both != 0
+    constexpr bool isFresh(Age entryAge) const {
+        assert(isAny());
+        auto lut_index{ (entryAge.v_ << bit_width()) + this->v_ };
+        return (freshLut() >> lut_index) & 1;
+    }
+
 public:
     constexpr Age () : v_{1} {}
     constexpr Age next() const { return Age{ static_cast<_t>(nextLut() >> (v_ * bit_width()) & mask()) }; }
@@ -151,12 +158,7 @@ public:
     constexpr bool isAny() const { return !isNone(); }
     constexpr bool isSame(Age age) const { assert(isAny()); return v_ == age.v_; }
 
-    // isFresh() is true if entryAge == this or previous (i.e. entry.next() == this) and both != 0
-    constexpr bool isFresh(Age entryAge) const {
-        assert(isAny());
-        auto lut_index{ (entryAge.v_ << bit_width()) + this->v_ };
-        return (freshLut() >> lut_index) & 1;
-    }
+    constexpr auto weight(Age entryAge) const { return isFresh(entryAge) << (Ply::bit_width()+1); }
 
     template <typename P, typename S>
     constexpr P pack(S shift) { return ::pack<P>(v_, shift); }
@@ -265,7 +267,7 @@ public:
     constexpr bool isHit() const { return (v_ & ZKeyMask) == 0 && v_ != 0; }
 
     // replacement weight, the higher the more valuable entry
-    constexpr int weight() const { return (the_ttMeta.age().isFresh(age()) << Ply::bit_width()) | +draft(); }
+    constexpr int weight() const { return the_ttMeta.age().weight(age()) + bound().weight() + +draft(); }
 
     constexpr Eval eval() const { return Eval::unpack(v_, ShiftEval); }
     constexpr Score score(Ply ply) const { return Score::unpack(v_, ShiftScore).fromTt(ply); }

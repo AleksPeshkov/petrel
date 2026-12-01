@@ -58,15 +58,21 @@ public:
     constexpr bool isAny() const { return !isNone(); }
     constexpr bool is(Bound b) const { assert (isAny()); assert (b.isAny()); return v_ == b.v_; }
     constexpr bool has(Bound b) const { return v_ & b.v_; }
+    constexpr auto weight() const { return ((v_ + 1) & 4) >> 1; } // v_ == ExactBound ? 2 : 0
 
-    constexpr Bound operator ~ () const {
-        assert (isAny());
-        return is(FailLow) ? FailHigh : is(FailHigh) ? FailLow : *this;
-    }
+    // flip FailLow and FailHigh
+    constexpr Bound operator ~ () const { assert (isAny()); return static_cast<_t>(((v_ & 1) << 1) | ((v_ >> 1) & 1)); }
 
 private:
     _t v_;
 };
+static_assert(Bound{FailHigh}.is(~Bound{FailLow}));
+static_assert(Bound{FailLow}.is(~Bound{FailHigh}));
+static_assert(Bound{ExactBound}.is(~Bound{ExactBound}));
+static_assert(Bound{ExactBound}.weight() == 2);
+static_assert(Bound{FailHigh}.weight() == 0);
+static_assert(Bound{FailLow}.weight() == 0);
+static_assert(Bound{NoBound}.weight() == 0);
 
 static constexpr int ScoreBitWidth = 13;
 
