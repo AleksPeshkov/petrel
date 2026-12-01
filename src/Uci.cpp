@@ -413,7 +413,6 @@ ostream& fen(ostream& os, const Position& pos, Color colorToMove, ChessVariant c
         << ' ' << fullMoveNumber;
 }
 
-
 // output move in UCI format
 ostream& move(ostream& os, Move move, Color colorToMove, ChessVariant chessVariant) {
     bool isWhite{ colorToMove.is(White) };
@@ -562,8 +561,6 @@ void UciPosition::playMoves(istream& is, Repetitions& repetitions) {
 
         if (colorToMove_.is(White)) { ++fullMoveNumber_; }
     }
-
-    repetitions.normalize(colorToMove_);
 }
 
 istream& UciPosition::readBoard(istream& is) {
@@ -1145,10 +1142,12 @@ void Uci::setPositionMoves() {
         position_.playMoves(inputLine, repetitions);
     }
 
+    repetitions.normalize(colorToMove());
+
     do {
         auto z = position_.z();
-        auto ttEntry = TtEntry::read( The_transpositionTable.addr<TtEntry>(z) );
-        if (ttEntry != z || ttEntry.none()) { break; }
+        auto [ttEntry, p, ttHit] = TtEntry::probe(The_transpositionTable.addr<TtEntry>(z), z);
+        if (!ttHit) { break; }
 
         auto ttMove = ttEntry.ttMove(z);
         if (ttMove.none()) { break; }
