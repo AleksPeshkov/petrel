@@ -1147,8 +1147,8 @@ void Uci::setPositionMoves() {
 
     do {
         auto z = position_.z();
-        auto ttEntry = TtEntry::read( The_transpositionTable.addr<TtEntry>(z) );
-        if (ttEntry != z || ttEntry.none()) { break; }
+        auto [ttEntry, p, ttHit] = TtEntry::probe(The_transpositionTable.addr<TtEntry>(z), z);
+        if (!ttHit) { break; }
 
         auto ttMove = ttEntry.ttMove(z);
         if (ttMove.none()) { break; }
