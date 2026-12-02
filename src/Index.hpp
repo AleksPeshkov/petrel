@@ -75,7 +75,7 @@ protected:
 public:
     static constexpr int size() { static_assert (Size >= 1); return Size; }
     static constexpr int bit_width() { return std::bit_width(size() - 1u); }
-    static constexpr _t mask() { return static_cast<_t>(::singleton<unsigned>(bit_width()) - 1u); }
+    static constexpr _t mask() { return static_cast<_t>(::mask<unsigned>(bit_width())); }
     static constexpr _t last() { return static_cast<_t>(size() - 1); }
 
     static constexpr bool isOk(int n) { return 0 <= n && n < size(); }
@@ -410,7 +410,7 @@ private:
 public:
     static constexpr _t null() { return 0; } // null move
     static constexpr int bit_width() { return 13; }
-    static constexpr _t mask() { return static_cast<_t>(::singleton<unsigned>(bit_width()) - 1u); }
+    static constexpr _t mask() { return ::mask<_t>(bit_width()); }
 
     constexpr TtMove () : v_{null()} {} // null move
     constexpr explicit TtMove (int n) : v_{static_cast<_t>(n & mask())} { assertOk(); }
