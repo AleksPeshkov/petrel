@@ -76,7 +76,7 @@ private:
     _t v_;
 public:
     static constexpr int bit_width() { return std::bit_width(static_cast<size_t>(-static_cast<int>(NoScore))); }
-    static constexpr _t mask() { return static_cast<_t>(singleton(bit_width()) - 1u); }
+    static constexpr _t mask() { return ::mask<_t>(bit_width()); }
 
     constexpr Score () : v_{NoScore} {}
     constexpr explicit Score (_t e) : v_{e} {}

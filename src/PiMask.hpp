@@ -33,7 +33,7 @@ constexpr int mask(u8x16_t v) {
     }
 }
 
-constexpr bool all(u8x16_t a) { return mask(a) == 0xffffu; }
+constexpr bool isFull(u8x16_t a) { return mask(a) == 0xffffu; }
 
 class PieceSet : public BitSet<PieceSet, Pi> {
 public:
@@ -68,7 +68,7 @@ constexpr u64_t mask4(u8x16_t v) {
     }
 }
 
-constexpr bool all(u8x16_t a) { return mask4(a) == U64(0xffff'ffff'ffff'ffff); }
+constexpr bool isFull(u8x16_t a) { return mask4(a) == ::full<_t>(); }
 
 class PieceSet : public BitSet<PieceSet, Pi, u64_t> {
 public:
@@ -131,7 +131,7 @@ extern const PiOneMask piOneMask;
 template <>
 struct BitArrayOps<u8x16_t> {
     using Arg = u8x16_t;
-    static bool equals(Arg a, Arg b) { return ::all(a == b); }
+    static bool equals(Arg a, Arg b) { return ::isFull(a == b); }
 };
 
 // piece vector of boolean values: false (0) or true (0xff)
@@ -148,7 +148,7 @@ public:
     constexpr _t v() const { return v_; } // _t v() const { return v_; }
 
     // check if either 0 or 0xff bytes are set
-    constexpr bool isOk() const { return ::all(v_ == static_cast<_t>(v_ != none())); }
+    constexpr bool isOk() const { return ::isFull(v_ == static_cast<_t>(v_ != none())); }
 
     // assert if either 0 or 0xff bytes are set
     constexpr void assertOk() const { assert (isOk()); }

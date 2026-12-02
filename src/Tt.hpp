@@ -12,7 +12,7 @@ public:
     using _t = unsigned;
 
     static constexpr int bit_width() { return 2; }
-    static constexpr _t mask() { return singleton(bit_width()) - 1u; }
+    static constexpr _t mask() { return ::mask<_t>(bit_width()); }
 
     constexpr TtAge () : v_{1} {}
     constexpr void nextAge() { v_ = next().v_; }
@@ -167,8 +167,8 @@ class TtEntry {
     _t v_;
 #endif
 
-    static constexpr _t ZMask{ U64(0xffff'ffff'ffff'ffff) << ShiftZ };
-    static constexpr _t MoveZMask{ U64(0xffff'ffff'ffff'ffff) << ShiftMove };
+    static constexpr _t ZMask{ ~::mask<_t>(ShiftZ) };
+    static constexpr _t MoveZMask{ ~::mask<_t>(ShiftMove) };
 
 public:
     constexpr TtEntry () : v_{0} {}
