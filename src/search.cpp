@@ -290,7 +290,7 @@ ReturnStatus Node::search() {
             break;
         }
 
-        ++the_tt.hits;
+        ++the_ttMeta.hits;
         Bound ttBound = ttEntry.bound(); assert (ttBound.isAny());
 
         if (!isPv() && depth <= ttEntry.draft() &&
@@ -300,7 +300,7 @@ ReturnStatus Node::search() {
         )) {
             score = ttScore;
             bound = ttBound;
-            ttEntry.refreshAge(tt);
+            ttEntry.refresh(tt);
             assertOk();
             return ReturnStatus::Continue;
         }
@@ -844,7 +844,7 @@ ReturnStatus Node::searchRoot(const PositionMoves& pos) {
 
         the_uci.info_pv();
         setMoves(the_uci.rootMoves()); // refresh moves for next iteration
-        the_tt.nextAge();
+        the_ttMeta.nextAge();
 
         // refresh PV in TT in case it was overwritten
         if (the_uci.limits.getNodes() > 1'000000) { the_uci.savePv(); }
