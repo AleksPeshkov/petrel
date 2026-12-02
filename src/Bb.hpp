@@ -18,13 +18,13 @@ public:
 
     constexpr explicit Bb (Square::_t sq) : Bb{::singleton<_t>(sq)} {}
     constexpr explicit Bb (File::_t file) : Bb{U64(0x0101'0101'0101'0101) << file} {}
-    constexpr explicit Bb (Rank::_t rank) : Bb{U64(0xff) << 8*rank} {}
+    constexpr explicit Bb (Rank::_t rank) : Bb{::mask<_t>(8) << 8*rank} {}
 
     constexpr explicit Bb (Square sq) : Bb{*sq} {}
     constexpr explicit Bb (File file) : Bb{*file} {}
     constexpr explicit Bb (Rank rank) : Bb{*rank} {}
 
-    static constexpr Bb full() { return Bb{U64(0xffff'ffff'ffff'ffff)}; }
+    static constexpr Bb full() { return Bb{::full<_t>()}; }
 
     constexpr Bb operator ~ () const { return Bb{::byteswap(v_)}; }
     constexpr Bb move(Square from, Square to) const { assert (from != to); return *this - Bb{from} + Bb{to}; }

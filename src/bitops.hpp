@@ -34,13 +34,12 @@ enum : node_count_t {
 
 template <typename T>
 constexpr typename std::enable_if<std::is_integral<T>::value, T>::type
-universe() { return static_cast<T>(~static_cast<T>(0)); }
+full() { return static_cast<T>(~static_cast<T>(0)); }
 
 #include <type_traits>
 template <typename T, typename N>
-constexpr typename std::enable_if
-    <std::is_integral<T>::value && (std::is_integral<N>::value || std::is_enum<N>::value), T>::type
-small_cast(N n) { return static_cast<T>(n & universe<T>()); }
+constexpr typename std::enable_if<std::is_integral<T>::value && (std::is_integral<N>::value || std::is_enum<N>::value), T>::type
+small_cast(N n) { return static_cast<T>(n & full<T>()); }
 
 template <typename T, typename N>
 T narrow_cast(N n) {
@@ -72,6 +71,11 @@ constexpr M unpack(P packed, S shift, M mask) {
 template <typename T = int, typename N>
 constexpr T singleton(N n) {
     return static_cast<T>(static_cast<T>(1u) << static_cast<T>(n));
+}
+
+template <typename T = int, typename N>
+constexpr T mask(N n) {
+    return static_cast<T>(singleton<T>(n) - static_cast<T>(1u));
 }
 
 // clears the lowest unset bit
