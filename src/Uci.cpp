@@ -827,19 +827,22 @@ Uci::Uci(ostream& os) :
 
 void Uci::newGame() {
     the_tt.newGame();
+    the_ttMeta.newGame();
     contMoves = {};
     checkMoves = {};
     go_.isNewGame = true;
 }
 
 void Uci::newSearch() {
+    the_tt.newSearch(the_ttMeta.writes > 0);
+    the_ttMeta.newSearch();
+
     std::string bestmove; // empty
     swapBestMove(bestmove); // cleanup
     if (!bestmove.empty()) { error("newsearch(), bestmove was not empty: ", bestmove); }
 
     lastInfoTime_ = lastNpsTime_ = limits.newSearch();
     lastInfoNodes_ = lastNpsNodes_ = 0;
-    the_tt.newSearch();
     rootBestMoves = {};
 }
 
@@ -1435,7 +1438,7 @@ void Uci::perft() {
 
     Ply depth{1};
     inputLine >> depth;
-    depth = std::min<Ply>(depth, 18_ply); // current Tt implementation limit
+    depth = std::clamp(depth, 1_ply, 18_ply); // current Tt implementation limit
 
     mainSearchThread.start([this, depth] {
         NodePerft{position_, depth}.visitRoot();
@@ -1497,11 +1500,12 @@ void Uci::bench(std::string_view goLimits) {
 
     uciok();
 
+    node_count_t ttWrites{0};
+    node_count_t ttReads{0};
+    node_count_t ttHits{0};
+
     node_count_t benchNodes{0};
     TimeInterval benchTime{0};
-    node_count_t ttHits{0};
-    node_count_t ttReads{0};
-    node_count_t ttWrites{0};
 
     for (auto pos : positions) {
         auto fen{pos[0]};
@@ -1531,9 +1535,10 @@ void Uci::bench(std::string_view goLimits) {
 
             benchTime += ::elapsedSince(searchStart);
             benchNodes += limits.getNodes();
-            ttHits += the_tt.hits;
-            ttReads += the_tt.reads;
-            ttWrites += the_tt.writes;
+
+            ttWrites += the_ttMeta.writes;
+            ttReads += the_ttMeta.reads;
+            ttHits += the_ttMeta.hits;
         }
 
         info_bestmove();
@@ -1544,7 +1549,7 @@ void Uci::bench(std::string_view goLimits) {
 
         Output ob;
         ob << '\n'
-            << Mega{ttWrites} << " tt-writes, " << Mega{ttHits} << " tt-hits, " << Mega{ttReads} << " tt-reads\n"
+            << Mega{ttWrites} << " tt-writes, " << Mega{ttReads} << " tt-reads, "  << Mega{ttHits} << " tt-hits\n"
             << Mega{benchNodes} << " nodes " << Mega{(benchMicroseconds)} << " usec " << Mega{::nps(benchNodes, benchTime)} << " nps";
     }
 }
