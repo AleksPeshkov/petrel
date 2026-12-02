@@ -927,7 +927,7 @@ void Uci::setPositionMoves() {
         auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(z), z);
         if (!ttHit) { break; }
 
-        auto ttMove = ttEntry.ttMove(z);
+        auto ttMove = ttEntry.ttMove();
         if (ttMove.isNone()) { break; }
         if (!position_.isPossibleMove(ttMove.from(), ttMove.to())) { break; }
 
@@ -1445,6 +1445,7 @@ void Uci::bench(std::string_view goLimits) {
     node_count_t ttHits{0};
     node_count_t ttReads{0};
     node_count_t ttWrites{0};
+    node_count_t ttCollisions{0};
 
     for (auto pos : positions) {
         auto fen{pos[0]};
@@ -1477,6 +1478,7 @@ void Uci::bench(std::string_view goLimits) {
             ttReads += the_ttMeta.reads;
             ttHits += the_ttMeta.hits;
             ttWrites += the_ttMeta.writes;
+            ttCollisions += the_ttMeta.collisions;
         }
 
         info_bestmove();
@@ -1487,7 +1489,13 @@ void Uci::bench(std::string_view goLimits) {
 
         Output ob;
         ob << '\n'
-            << Mega{ttReads} << " tt-reads, "  << Mega{ttHits} << " tt-hits, " << Mega{ttWrites} << " tt-writes\n"
-            << Mega{benchNodes} << " nodes " << Mega{(benchMicroseconds)} << " usec " << Mega{::nps(benchNodes, benchTime)} << " nps";
+            << Mega{ttReads} << " tt-reads, "
+            << Mega{ttWrites} << " tt-writes "
+            << Mega{ttHits} << " tt-hits, "
+            << Mega{ttCollisions} << " tt-collisions\n"
+
+            << Mega{benchNodes} << " nodes "
+            << Mega{(benchMicroseconds)} << " usec "
+            << Mega{::nps(benchNodes, benchTime)} << " nps";
     }
 }
