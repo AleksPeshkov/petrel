@@ -938,13 +938,13 @@ void Uci::position() {
     auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(z), z);
     if (!ttHit) { return; }
 
-    auto ttMove = ttEntry.ttMove(z);
+    auto ttMove = ttEntry.ttMove();
     if (ttMove.isNone()) { return; }
-    if (!position_.isPossibleMove(ttMove.from(), ttMove.to())) { return; }
+    if (!position_.isPossibleMove(ttMove.from(), ttMove.to())) [[unlikely]] { return; }
+    if (!ttEntry.isOk(position_.inCheck(), 0_ply)) [[unlikely]] { return; }
 
     pv.newSearch(position_.toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score(0_ply) : Score{});
 }
-
 
 void Uci::go() {
     newSearch();
@@ -1438,11 +1438,13 @@ void Uci::bench(std::string_view goLimits) {
 
     uciok();
 
-    node_count_t benchNodes{0};
-    TimeInterval benchTime{0};
-    node_count_t ttHits{0};
     node_count_t ttReads{0};
     node_count_t ttWrites{0};
+    node_count_t ttHits{0};
+    node_count_t ttCollisions{0};
+
+    node_count_t benchNodes{0};
+    TimeInterval benchTime{0};
 
     for (auto pos : positions) {
         auto fen{pos[0]};
@@ -1473,8 +1475,9 @@ void Uci::bench(std::string_view goLimits) {
             benchTime += ::elapsedSince(searchStart);
             benchNodes += limits.getNodes();
             ttReads += the_ttMeta.reads;
-            ttHits += the_ttMeta.hits;
             ttWrites += the_ttMeta.writes;
+            ttHits += the_ttMeta.hits;
+            ttCollisions += the_ttMeta.collisions;
         }
 
         info_bestmove();
@@ -1485,7 +1488,13 @@ void Uci::bench(std::string_view goLimits) {
 
         Output ob;
         ob << '\n'
-            << Mega{ttReads} << " tt-reads, "  << Mega{ttHits} << " tt-hits, " << Mega{ttWrites} << " tt-writes\n"
-            << Mega{benchNodes} << " nodes " << Mega{(benchMicroseconds)} << " usec " << Mega{::nps(benchNodes, benchTime)} << " nps";
+            << Mega{ttReads} << " tt-reads, "
+            << Mega{ttWrites} << " tt-writes "
+            << Mega{ttHits} << " tt-hits, "
+            << Mega{ttCollisions} << " tt-collisions\n"
+
+            << Mega{benchNodes} << " nodes "
+            << Mega{(benchMicroseconds)} << " usec "
+            << Mega{::nps(benchNodes, benchTime)} << " nps";
     }
 }
