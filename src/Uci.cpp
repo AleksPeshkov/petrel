@@ -1469,6 +1469,7 @@ void Uci::bench(std::string_view goLimits) {
     node_count_t ttWrites{0};
     node_count_t ttReads{0};
     node_count_t ttHits{0};
+    node_count_t ttCollisions{0};
 
     node_count_t benchNodes{0};
     TimeInterval benchTime{0};
@@ -1505,6 +1506,7 @@ void Uci::bench(std::string_view goLimits) {
             ttWrites += the_ttMeta.writes;
             ttReads += the_ttMeta.reads;
             ttHits += the_ttMeta.hits;
+            ttCollisions += the_ttMeta.collisions;
         }
 
         info_bestmove();
@@ -1515,7 +1517,13 @@ void Uci::bench(std::string_view goLimits) {
 
         Output ob;
         ob << '\n'
-            << Mega{ttWrites} << " tt-writes, " << Mega{ttReads} << " tt-reads, "  << Mega{ttHits} << " tt-hits\n"
-            << Mega{benchNodes} << " nodes " << Mega{(benchMicroseconds)} << " usec " << Mega{::nps(benchNodes, benchTime)} << " nps";
+            << Mega{ttWrites} << " tt-writes, "
+            << Mega{ttReads} << " tt-reads, "
+            << Mega{ttHits} << " tt-hits, "
+            << Mega{ttCollisions} << " tt-collisions\n"
+
+            << Mega{benchNodes} << " nodes "
+            << Mega{(benchMicroseconds)} << " usec "
+            << Mega{::nps(benchNodes, benchTime)} << " nps";
     }
 }

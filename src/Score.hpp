@@ -141,14 +141,14 @@ public:
             v = static_cast<_t>(v + +ply);
             if (!(v < MinEval)) {
                 // probably cache collision
-                return {};
+                return Score{MinEval};
             }
         }
         else if (MaxEval < v) {
             v = static_cast<_t>(v - +ply);
             if (!(MaxEval < v)) {
                 // probably cache collision
-                return {};
+                return Score{MaxEval};
             }
         }
         return Score{v};
