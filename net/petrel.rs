@@ -13,7 +13,7 @@ use bullet_lib::{
 
 fn main() {
     const CPU_THREADS: usize = 16;
-    const LOSS_POW: f32 = 2.6;
+    const LOSS_POW: f32 = 2.3;
 
     const ACC_NEURONS: usize = 1024;
     const UNIT_SIZE: usize = 2;
@@ -22,7 +22,7 @@ fn main() {
 
     const QW0: f32 = 1024.0; // seems safe and large enough for 16-bit accumulator
     const WDL: f32 = 400.0;  // implicit output conversion 1.0 = 400 centipawns
-    const QW1: f32 = 32.0 * WDL; // 2^5 * WDL
+    const QW1: f32 = 64.0 * WDL; // 2^6 * WDL = 25600
 
     let mut trainer = ValueTrainerBuilder::default().use_threads(CPU_THREADS/2)
         .optimiser(AdamW).loss_fn(|output, target| output.sigmoid().power_error(target, LOSS_POW))
@@ -227,15 +227,15 @@ fn main() {
     let batch_size = 16_384 / 4;
     let batches_per_superbatch = 6_104 * 4;
 
-    const MW1: f32 = 32767.0 / QW1; // 2.559921875
-    trainer.optimiser.set_params_for_weight("l0xw", AdamWParams{ decay: 0.003, beta1: 0.95, beta2: 0.9999, min_weight: -4.0, max_weight: 4.0 });
-    trainer.optimiser.set_params_for_weight("l0yw", AdamWParams{ decay: 0.003, beta1: 0.95, beta2: 0.9999, min_weight: -4.0, max_weight: 4.0 });
-    trainer.optimiser.set_params_for_weight("l1w",  AdamWParams{ decay: 0.02,  beta1: 0.95, beta2: 0.9999, min_weight: -MW1, max_weight: MW1 });
+    const MW1: f32 = 32767.0 / QW1; // 1.279960938
+    trainer.optimiser.set_params_for_weight("l0xw", AdamWParams{ decay: 0.002, beta1: 0.9, beta2: 0.9999, min_weight: -4.0, max_weight: 4.0 });
+    trainer.optimiser.set_params_for_weight("l0yw", AdamWParams{ decay: 0.002, beta1: 0.9, beta2: 0.9999, min_weight: -4.0, max_weight: 4.0 });
+    trainer.optimiser.set_params_for_weight("l1w",  AdamWParams{ decay: 0.015, beta1: 0.9, beta2: 0.9999, min_weight: -MW1, max_weight: MW1 });
 
     let start_superbatch = 1;
     let exp_final_sb = 241; // 240 total
     let cos_initial_lr: f64 = 8e-4;
-    let exp_final_lr: f64 = 4e-6;
+    let exp_final_lr: f64 = 1e-5;
 
     let exp_initial_lr = cos_initial_lr * 0.5;
     let total_ds = (exp_final_sb - start_superbatch) as f64;
@@ -256,7 +256,7 @@ fn main() {
     );
 
     let cos_schedule = TrainingSchedule {
-        net_id: "b240".to_string(),
+        net_id: "d240".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps { batch_size, batches_per_superbatch, start_superbatch, end_superbatch: exp_start_sb - 1 },
         wdl_scheduler: wdl::ConstantWDL { value: 0.0 },
@@ -266,7 +266,7 @@ fn main() {
     trainer.run(&cos_schedule, &settings, &data_loader);
 
     let exp_schedule = TrainingSchedule {
-        net_id: "b240".to_string(),
+        net_id: "d240".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps { batch_size, batches_per_superbatch, start_superbatch: exp_start_sb, end_superbatch: exp_final_sb - 1 },
         wdl_scheduler: wdl::ConstantWDL { value: 0.0 },
