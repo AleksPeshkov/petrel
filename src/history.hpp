@@ -141,9 +141,8 @@ private:
     array<PvIndex, Ply> pvIndex_; // PV-chunks beginnings, invariant: pvIndex[ply] < pvIndex[ply+1]
     Ply freePly_{0}; // end of allocated space, pvIndex[ply] for ply > freePly_ is undefined
 
-// used only for UCI info strings:
     Ply depth_{0}; // latest PV iteration depth
-    Score score_; // latest PV score
+    Score score_; // latest PV root score
     bool followMe_{false};
 
 public:
@@ -237,7 +236,7 @@ public:
     constexpr void set(Ply depth) { depth_ = depth; }
     constexpr void set(Score score) { score_ = score; }
     constexpr auto depth() const { return depth_; }
-    constexpr auto score() const { return score_; }
+    constexpr auto score(Ply ply = 0_ply) const { return (+ply & 1) ? -score_ : score_; }
 
     constexpr auto size() const { return Ply{ +pvIndex_[1_ply] }; }
     constexpr auto getMove(Ply ply) const {

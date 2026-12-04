@@ -163,7 +163,6 @@ public:
     constexpr Color colorToMove(Ply ply = 0_ply) const { return position_.colorToMove(ply); }
     constexpr auto fullMoveNumber(Ply ply = 0_ply) const { return position_.fullMoveNumber(ply); }
     constexpr const auto& moves() const { return position_.moves(); }
-    void savePv(); // update TT with latest PV (in case it have been overwritten)
 
     void info_pv() const;
     void info_perft_depth(Ply, node_count_t) const;
