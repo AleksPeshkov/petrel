@@ -98,6 +98,7 @@ void Node::clearNode() {
 
 void Node::assertOk() const {
     assert (alpha < beta);
+    assert (!the_uci.pv.isFollowing() || isPv());
     if (score.isAny()) {
         assert (score < beta || bound.is(FailHigh));
         assert (alpha <= score || bound.is(FailLow));
@@ -111,6 +112,7 @@ ReturnStatus Node::negamax(Ply R) {
     /* assert (child().depth >= 0); */
     child().generateMoves();
     RETURN_IF_STOP (child().search());
+    assert (!the_uci.pv.isFollowing());
     assertOk();
 
     auto childScore = -child().score;
@@ -244,6 +246,14 @@ ReturnStatus Node::search() {
         assert (cEval.isNone());
         assert (score.isNone());
         assert (bestMove.isNone());
+
+        if (the_uci.pv.isFollowing()) {
+            bestMove = the_uci.pv.followMove(ply);
+            assert (isPv());
+            assert (isPossibleMove(bestMove));
+            assert (isRoot() || parent().currentMove == the_uci.pv.getMove(parent().ply));
+            break;
+        }
 
         auto [ttEntry, p, ttHit] = TtEntry::probe(p_ttEntry, z());
         p_ttEntry = p; // pointer where to write after completed search
@@ -791,6 +801,7 @@ ReturnStatus Node::searchRoot(const PositionMoves& pos) {
         p_ttEntry = the_tt.prefetch<TtEntry>(z());
         alpha = Score{MateLoss};
         beta = Score{MateWin};
+        the_uci.pv.newIteration();
 
         RETURN_IF_STOP (search());
         the_uci.pv.set(depth); // iteration fully completed
