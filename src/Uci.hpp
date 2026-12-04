@@ -27,7 +27,7 @@ public:
     void readFen(istream&);
     void playMoves(istream&, Repetitions&);
 
-    Move firstRootMove() const;
+    Move randomMove() const;
 
     constexpr Side sideOf(Color::_t color) const { return colorToMove_.is(color) ? My : Op; }
     constexpr Color colorToMove(Ply ply = 0_ply) const { return Color{ ::distance(colorToMove_, ply) }; }
@@ -137,6 +137,7 @@ private:
     void swapBestMove(std::string&);
     void outputBestMove();
 
+    bool isInfinite() const;
     void info_bestmove();
     void info_perft_bestmove() const;
 

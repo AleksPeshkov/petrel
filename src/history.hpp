@@ -242,7 +242,7 @@ public:
     constexpr auto getMove(Ply ply) const {
         assert (ply < size());
         auto move = pv_[{+ply}];
-        assert (move.isAny());
+        assert (move.isAny() || ply == 0_ply);
         return move;
     }
 };

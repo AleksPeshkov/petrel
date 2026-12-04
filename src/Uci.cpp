@@ -1,3 +1,4 @@
+#include <random>
 #include <set>
 #include "perft.hpp"
 #include "search.hpp"
@@ -671,11 +672,20 @@ void UciPosition::setStartPos() {
     startpos.seekg(0);
 }
 
-// fast exit: return the first legal move found
-Move UciPosition::firstRootMove() const {
+Move UciPosition::randomMove() const {
+    static std::minstd_rand rng{std::random_device{}()};
+
+    if (movesTotal() == 0) { return {}; }
+
+    int target = std::uniform_int_distribution{0, movesTotal()-1}(rng);
     for (Pi pi : _(My).any()) {
-        if (bbMovesOf(pi).isNone()) { continue; }
-        return toMove(_(My).sq(pi), bbMovesOf(pi).first());
+        Bb bb{ bbMovesOf(pi) };
+        int count = bb.popcount();
+        if (target < count) {
+            while (target--) { ++bb; }
+            return toMove(_(My).sq(pi), *bb);
+        }
+        target -= count;
     }
     return {};
 }
@@ -852,7 +862,7 @@ void Uci::setPositionMoves() {
         position_.playMoves(inputLine, repetitions);
     }
 
-    pv.newSearch(position_.firstRootMove()); // at least some legal move
+    pv.newSearch({});
 }
 
 void Uci::newSearch(bool isGo) {
@@ -867,6 +877,7 @@ void Uci::newSearch(bool isGo) {
     lastInfoTime_ = lastNpsTime_ = limits.newSearch();
     lastInfoNodes_ = lastNpsNodes_ = 0;
     rootBestMoves = {};
+    pv.newSearch(pv.getMove(0_ply), pv.score()); // truncate previous PV to 1 ply
 }
 
 void Uci::processInput(istream& is) {
@@ -963,49 +974,35 @@ void Uci::savePv() {
 void Uci::go() {
     newSearch();
 
+#ifndef NDEBUG
+    debugGo = inputLine.str();
+#endif
+
     do {
-        #ifndef NDEBUG
-            debugGo = inputLine.str();
-        #endif
-
-        if (position_.movesTotal() == 0) { break; } // nothing to search
-
         go_.readGo(inputLine);
-        if (leftUnparsedInput()) { break; } // parsing error
         infinite_ = go_.infinite;
 
-        if (position_.movesTotal() == 1) {
-            // immediate move, not an error case, optimization
-            //TODO: add ponder move
+        if (!limits.setLimits(go_, position_)) { break; } // no time left to search
+        if (position_.movesTotal() == 0) { break; } // nothing to search
+        if (position_.movesTotal() == 1 && !isInfinite()) { break; } //TODO: add ponder TT move
+
+        bool started = mainSearchThread.start([this] {
+            searchStack[0_ply].searchRoot(position_);
             info_bestmove();
-            return;
-        } else if (limits.setLimits(go_, position_)) {
-            auto started = mainSearchThread.start([this] {
-                searchStack[0_ply].searchRoot(position_);
-                info_bestmove();
-            });
-            if (!started) { break; }
+        });
 
-            go_.isNewGame = false;
-            std::this_thread::yield();
-            return;
+        if (!started) {
+            error("search thread failed to start");
+            break;
         }
-    } while (false);
 
-    // error: search not started, report some bestmove without any search
-    {
-        Output ob;
-        ob << "bestmove"; move(ob, pv.getMove(0_ply));
-    }
+        go_.isNewGame = false;
+        std::this_thread::yield();
+        return; // normal exit
+    } while(false);
 
-    std::string bestmove; // empty
-    swapBestMove(bestmove); // cleanup
-
-    if (bestmove.empty()) {
-        error("search not started");
-    } else {
-        error("search not started, bestmove was not empty: ", bestmove);
-    }
+    // early exit
+    info_bestmove();
 }
 
 void Uci::stop() {
@@ -1216,24 +1213,29 @@ void Uci::isready() const {
     }
 }
 
+bool Uci::isInfinite() const { return limits.pondering() || infinite_; }
+
 void Uci::info_bestmove() {
     Output ob;
-    auto delayedOutput = limits.pondering() || infinite_;
+    auto delayedOutput = isInfinite();
 
     if (limits.getNodes() > 0) {
         ob << "info depth " << pv.depth(); info_nps(ob); info_pv(ob);
         if (delayedOutput) { ob.flush(); } else { ob << '\n'; }
     }
 
-    ob << "bestmove"; move(ob, pv.getMove(0_ply));
+    Move bestmove = pv.getMove(0_ply);
+    if (bestmove.isNone()) { bestmove = position_.randomMove(); }
+
+    ob << "bestmove"; move(ob, bestmove);
     if (go_.canPonder && pv.size() > 1_ply) {
         ob << " ponder"; move(ob, pv.getMove(1_ply), 1_ply);
     }
 
     if (delayedOutput) {
-        std::string bestmove{ ob.view() };
-        swapBestMove(bestmove); // save bestmove for later output
-        if (!bestmove.empty()) { error("old bestmove ignored: ", bestmove); }
+        std::string bestMove{ ob.view() };
+        swapBestMove(bestMove); // save bestmove for later output
+        if (!bestMove.empty()) { error("old bestmove ignored: ", bestMove); }
         ob.clear(); // prevent sending now
     }
 }
@@ -1387,6 +1389,8 @@ void Uci::setDebugOn() {
 }
 
 void Uci::setHash() {
+    stop();
+
     size_t quantity = 0;
     inputLine >> quantity;
     if (!inputLine) {
