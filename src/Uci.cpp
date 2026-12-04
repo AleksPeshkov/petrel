@@ -1399,32 +1399,6 @@ void Uci::setHash() {
     the_ttMeta.newGame();
 }
 
-void Uci::savePv() {
-    // clone position
-    PositionMoves pos{position_};
-
-    Ply   depth = pv.depth();
-    Score score = pv.score();
-    auto pvSize = pv.size();
-
-    for (Ply ply{0}; ply < pvSize; ++ply) {
-        auto move = pv.getMove(ply);
-        assert (score.isOk(ply));
-        assert (pos.isPseudoLegal(move));
-
-        pos.generateMoves();
-        assert (pos.isPossibleMove(move));
-        auto eval = pos.inCheck() ? Eval{} : pos.evaluate();
-
-        auto p_ttEntry = the_tt.addr<TtEntry>(pos.z());
-        TtEntry{ pos.z(), eval, score, ply, ExactBound, depth, move.ttMove() }.write(p_ttEntry);
-
-        pos.makeMove(move.from(), move.to());
-        score = -score;
-        depth -= 1_ply;
-    }
-}
-
 void Uci::perft() {
     newSearch(false);
 

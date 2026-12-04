@@ -143,6 +143,7 @@ private:
 
     Ply depth_{0}; // latest PV iteration depth
     Score score_; // latest PV root score
+    bool followMe_{false};
 
 public:
     PrincipalVariation () { newSearch({}); }
@@ -235,7 +236,7 @@ public:
     constexpr void set(Ply depth) { depth_ = depth; }
     constexpr void set(Score score) { score_ = score; }
     constexpr auto depth() const { return depth_; }
-    constexpr auto score() const { return score_; }
+    constexpr auto score(Ply ply = 0_ply) const { return (+ply & 1) ? -score_ : score_; }
 
     constexpr auto size() const { return Ply{ +pvIndex_[1_ply] }; }
     constexpr auto getMove(Ply ply) const {
@@ -243,6 +244,15 @@ public:
         auto move = pv_[{+ply}];
         assert (move.isAny() || ply == 0_ply);
         return move;
+    }
+
+    constexpr auto isFollowing() const { return followMe_; }
+    constexpr void stopFollowing() { followMe_ = false; }
+    void newIteration() { followMe_ = score_.isAny(); }
+    constexpr auto followMove(Ply ply) {
+        assert (isFollowing());
+        followMe_ = ply+1_ply < size(); // ensure next PV follow move exists
+        return getMove(ply);
     }
 };
 
