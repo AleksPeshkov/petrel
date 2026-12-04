@@ -247,16 +247,20 @@ ReturnStatus Node::search() {
         assert (score.isNone());
         assert (bestMove.isNone());
 
+        auto [ttEntry, p, ttHit] = TtEntry::probe(p_ttEntry, z());
+        p_ttEntry = p; // pointer where to write current node
+
         if (the_uci.pv.isFollowing()) {
             bestMove = the_uci.pv.followMove(ply);
             assert (isPv());
             assert (isPossibleMove(bestMove));
             assert (isRoot() || parent().currentMove == the_uci.pv.getMove(parent().ply));
+
+            // refresh TT in case it have been overwritten
+            if (!inCheck()) { eval = evaluate(); cEval = eval; }
+            TtEntry{ z(), eval, the_uci.pv.score(ply), ply, ExactBound, depth, bestMove.ttMove() }.write(p_ttEntry);
             break;
         }
-
-        auto [ttEntry, p, ttHit] = TtEntry::probe(p_ttEntry, z());
-        p_ttEntry = p; // pointer where to write after completed search
 
         if (!ttHit) { break; }
         if (ttEntry.isNone()) [[unlikely]] { break; }
@@ -812,9 +816,6 @@ ReturnStatus Node::searchRoot(const PositionMoves& pos) {
         the_uci.info_pv();
         setMoves(the_uci.moves()); // refresh moves for next iteration
         the_ttMeta.nextAge();
-
-        // refresh PV in TT in case it was overwritten
-        if (the_uci.limits.getNodes() > 1'000000) { the_uci.savePv(); }
     }
 
     return ReturnStatus::Continue;
