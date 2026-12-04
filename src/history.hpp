@@ -144,6 +144,7 @@ private:
 // used only for UCI info strings:
     Ply depth_{0}; // latest PV iteration depth
     Score score_; // latest PV score
+    bool followMe_{false};
 
 public:
     PrincipalVariation () { newSearch({}); }
@@ -244,6 +245,15 @@ public:
         auto move = pv_[{+ply}];
         assert (move.isAny() || ply == 0_ply);
         return move;
+    }
+
+    constexpr auto isFollowing() const { return followMe_; }
+    constexpr void stopFollowing() { followMe_ = false; }
+    void newIteration() { followMe_ = score_.isAny(); }
+    constexpr auto followMove(Ply ply) {
+        assert (isFollowing());
+        followMe_ = ply+1_ply < size(); // ensure next PV follow move exists
+        return getMove(ply);
     }
 };
 
