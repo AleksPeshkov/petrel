@@ -92,6 +92,14 @@ ostream& io::app_version(ostream& os) {
 }
 
 int main(int argc, const char* argv[]) {
+    std::string_view appName{"petrel"};
+    if (argc > 0 && argv[0] != nullptr) {
+        std::string_view path{argv[0]};
+        auto pos = path.find_last_of("/\\");
+        appName = (pos == std::string_view::npos) ? path : path.substr(pos + 1);
+        if (!appName.empty()) { The_uci.setAppName(appName); }
+    }
+
     std::string initFileName;
     bool runBench = false;
     std::string benchLimits;
@@ -101,7 +109,7 @@ int main(int argc, const char* argv[]) {
 
         if (option == "--file" || option == "-f") {
             if (++i >= argc) {
-                std::cerr << "petrel: option '" << option << "' requires a filename\n";
+                std::cerr << appName << ": option '" << option << "' requires a filename\n";
                 return EXIT_FAILURE;
             }
 
@@ -138,7 +146,7 @@ int main(int argc, const char* argv[]) {
             return EXIT_SUCCESS;
         }
 
-        std::cerr << "petrel: unknown option " << option << '\n';
+        std::cerr << appName << ": unknown option " << option << '\n';
         return EXIT_FAILURE;
     }
 
@@ -150,7 +158,7 @@ int main(int argc, const char* argv[]) {
     if (!initFileName.empty()) {
         std::ifstream initFile{initFileName};
         if (!initFile) {
-            std::cerr << "petrel: error opening config file: " << initFileName << '\n';
+            std::cerr << appName << ": error opening config file: " << initFileName << '\n';
             return EXIT_FAILURE;
         }
 

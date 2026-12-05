@@ -871,7 +871,7 @@ ostream& Uci::info_pv(ostream& os) const {
 
 void Uci::error(std::string_view prefix, std::string_view suffix) const {
     Output ob;
-    ob << "petrel " << pid_ << " " << prefix << suffix << '\n';
+    ob << appName_ << " " << pid_ << " " << prefix << suffix << '\n';
 
     // search debugging info
     if (limits.getNodes() > 0) {
