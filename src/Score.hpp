@@ -165,7 +165,8 @@ public:
         return a.v_ < b.v_;
     }
 
-    constexpr Score tt(Ply ply) const {
+    // rebase from search root mate distance to ply relative
+    constexpr Score toPly(Ply ply) const {
         auto v = v_;
         assert (v != NoScore); assert (MateLoss <= v); assert (v < MateWin);
 
@@ -181,11 +182,11 @@ public:
         return Score{v};
     }
 
-    constexpr Score fromTt(Ply ply) {
+    // rebase ply relative mate distance to search root
+    constexpr Score fromPly(Ply ply) {
         auto v = v_;
-        assert (v != NoScore); assert (MateLoss <= v); assert (v < MateWin);
 
-        if (v == NoScore) { return {}; } // empty TT entry
+        if (!any()) { return {}; } // empty TT entry
 
         assert (MateLoss <= v && v < MateWin);
         if (v < MinEval) {
@@ -193,7 +194,7 @@ public:
             if (!(v < MinEval)) {
                 // probably cash collision
                 assert (v < MinEval);
-                return {};
+                return Score{MinEval};
             }
         }
         else if (MaxEval < v) {
@@ -201,7 +202,7 @@ public:
             if (!(MaxEval < v)) {
                 // probably cash collision
                 assert (MaxEval < v);
-                return {};
+                return Score{MaxEval};
             }
         }
 
