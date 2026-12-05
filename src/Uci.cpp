@@ -896,9 +896,12 @@ void Uci::error(std::string_view prefix, std::string_view suffix) const {
 #ifndef NDEBUG
 void Node::assert_fail(const char* assertion, const char* file, unsigned int line, const char* function) const {
     Output ob;
-    ob << assertion;
-    ob << "\nposition fen "; The_uci.fen(ob, *this, ply);
-    ob << "\ncurrentMove"; The_uci.move(ob, currentMove, ply);
+    ob << assertion
+        << "\nposition fen "; The_uci.fen(ob, *this, this->ply);
+    ob << " (ply=" << ply << ", depth=" << depth
+        << ", score=" << score << ", alpha=" << alpha << ", beta=" << beta << ")\n";
+    ob << "current line: ";
+    for (Ply p{0}; p <= this->ply; ++p) { The_uci.move(ob, this->ancestor(this->ply - p).currentMove, p); }
 
     std::string message{ ob.view() };
     ob.clear();
