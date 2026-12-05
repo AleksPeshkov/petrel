@@ -18,11 +18,7 @@ namespace io {
     COLD istream& fail_char(istream&);
     COLD istream& fail_pos(istream&, std::streampos);
     COLD istream& fail_rewind(istream&);
-
     bool consume(istream&, czstring);
-
-// defined in main.cpp
-
     ostream& app_version(ostream&);
     COLD void error(std::string_view);
 }
