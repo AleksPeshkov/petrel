@@ -76,6 +76,7 @@ class Uci {
 
     TimePoint logStartTime; // base time for logging
     const int pid_; // system process id (for debug output)
+    std::string appName_{"petrel"};
 
 #ifndef NDEBUG
     bool debugOn_ = true;
@@ -150,6 +151,7 @@ public:
    ~Uci () { stop(); wait(); }
     void processInput(istream&); // process UCI input commands
     void bench(std::string_view goLimits);
+    void setAppName(std::string_view appName) { if (!appName.empty()) { appName_ = appName; } }
 
     void output(std::string_view, bool flush = true) const; // output to cout and (if debugOn_) to log file
     COLD void error(std::string_view prefix, std::string_view suffix = {}) const; // output to cerr and log file
