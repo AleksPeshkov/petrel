@@ -183,9 +183,8 @@ public:
 
     constexpr Score fromTt(Ply ply) {
         auto v = v_;
-        assert (v != NoScore); assert (MateLoss <= v); assert (v < MateWin);
 
-        if (v == NoScore) { return {}; } // empty TT entry
+        if (!any()) { return {}; } // empty TT entry
 
         assert (MateLoss <= v && v < MateWin);
         if (v < MinEval) {
