@@ -1,9 +1,11 @@
-#include "common.hpp"
+#include "nnue.hpp"
 #include "TestPassedPawns.hpp"
 #include "TestHyperbola.hpp"
 #include "TestHistoryMoves.hpp"
 #include "TestRepetitions.hpp"
 #include "Uci.hpp"
+
+const Nnue nnue;
 
 /* mocks */
 Tt The_transpositionTable{1 * 1024 * 1024};
@@ -15,8 +17,6 @@ void assert_fail(const char* assertion, const char* file, unsigned int line, con
     std::cerr << "Assertion failed: " << func << ": " << assertion << " (" << file << ":" << line << ")";
     std::exit(EXIT_FAILURE); // graceful exit without core dump
 }
-
-ostream& io::app_version(ostream& os) { return os << "petrel unit tests"; }
 
 int main() {
     try {
