@@ -1,11 +1,64 @@
 #include <set>
 #include "perft.hpp"
 #include "search.hpp"
+#include "Position_impl.hpp"
 #include "System.hpp"
 #include "Uci.hpp"
-#include "Position_impl.hpp"
 
 namespace io {
+
+ostream& app_version(ostream& os) {
+    os << "petrel";
+
+#ifdef VERSION
+        os << ' ' << VERSION;
+#endif
+
+#ifdef GIT_DATE
+    os << ' ' << GIT_DATE;
+#else
+    char year[] {__DATE__[7], __DATE__[8], __DATE__[9], __DATE__[10], '\0'};
+
+    char month[] {
+        (__DATE__[0] == 'O' && __DATE__[1] == 'c' && __DATE__[2] == 't') ? '1' :
+        (__DATE__[0] == 'N' && __DATE__[1] == 'o' && __DATE__[2] == 'v') ? '1' :
+        (__DATE__[0] == 'D' && __DATE__[1] == 'e' && __DATE__[2] == 'c') ? '1' : '0',
+
+        (__DATE__[0] == 'J' && __DATE__[1] == 'a' && __DATE__[2] == 'n') ? '1' :
+        (__DATE__[0] == 'F' && __DATE__[1] == 'e' && __DATE__[2] == 'b') ? '2' :
+        (__DATE__[0] == 'M' && __DATE__[1] == 'a' && __DATE__[2] == 'r') ? '3' :
+        (__DATE__[0] == 'A' && __DATE__[1] == 'p' && __DATE__[2] == 'r') ? '4' :
+        (__DATE__[0] == 'M' && __DATE__[1] == 'a' && __DATE__[2] == 'y') ? '5' :
+        (__DATE__[0] == 'J' && __DATE__[1] == 'u' && __DATE__[2] == 'n') ? '6' :
+        (__DATE__[0] == 'J' && __DATE__[1] == 'u' && __DATE__[2] == 'l') ? '7' :
+        (__DATE__[0] == 'A' && __DATE__[1] == 'u' && __DATE__[2] == 'g') ? '8' :
+        (__DATE__[0] == 'S' && __DATE__[1] == 'e' && __DATE__[2] == 'p') ? '9' :
+        (__DATE__[0] == 'O' && __DATE__[1] == 'c' && __DATE__[2] == 't') ? '0' :
+        (__DATE__[0] == 'N' && __DATE__[1] == 'o' && __DATE__[2] == 'v') ? '1' :
+        (__DATE__[0] == 'D' && __DATE__[1] == 'e' && __DATE__[2] == 'c') ? '2' : '0',
+
+        '\0'
+    };
+
+    char day[] {((__DATE__[4] == ' ') ? '0' : __DATE__[4]), __DATE__[5], '\0'};
+
+    os << ' ' << year << '-' << month << '-' << day;
+#endif
+
+#ifdef GIT_ORIGIN
+        os << ' ' << GIT_ORIGIN;
+#endif
+
+#ifdef GIT_SHA
+        os << ' ' << GIT_SHA;
+#endif
+
+#ifndef NDEBUG
+        os << " DEBUG";
+#endif
+
+    return os;
+}
 
 istream& fail(istream& is) {
     is.setstate(std::ios::failbit);
@@ -871,7 +924,7 @@ ostream& Uci::info_pv(ostream& os) const {
 
 void Uci::error(std::string_view prefix, std::string_view suffix) const {
     Output ob;
-    ob << "petrel " << pid_ << " " << prefix << suffix << '\n';
+    ob << appName_ << " " << pid_ << " " << prefix << suffix << '\n';
 
     // search debugging info
     if (limits.getNodes() > 0) {
