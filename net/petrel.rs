@@ -80,10 +80,13 @@ fn main() {
         ])
         .inputs(Chess768hm).dual_perspective()
         .build(|builder, my_inputs, op_inputs| {
-            let q0 = 1.0 / 32.0;
+            let q0 = 1.0 / 64.0;
             let mut w0x = rng::vec_f32(768*ACC_UNITS, 0.0, q0, true);
             let mut w0y = rng::vec_f32(768*ACC_UNITS, 0.0, q0 / 2.0, true);
             {
+                // x,y correlation
+                for j in 0..768*ACC_UNITS { w0y[j] += w0x[j]; }
+
                 for side in 0..2 {
                     let piece = 5; // King
                     for square in 0..64 {
@@ -102,8 +105,8 @@ fn main() {
 
             let mut l1w_init = vec![0.0; 2*ACC_NEURONS];
             {
-                let w1 = 1.0 / 32.0;
-                let signs = [(w1, w1), (w1, -w1), (-w1, w1), (-w1, -w1)];
+                let w1 = 1.0 / 64.0;
+                let signs = [(w1, w1), (-w1, -w1), (w1, -w1), (-w1, w1)];
 
                 for i in 0..ACC_UNITS {
                     let (wa, wb) = signs[i % 4];
@@ -245,7 +248,7 @@ fn main() {
     );
 
     let cos_schedule = TrainingSchedule {
-        net_id: "d240".to_string(),
+        net_id: "e240".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps{ batch_size, batches_per_superbatch, start_superbatch: cos_start_sb, end_superbatch: exp_start_sb - 1 },
         wdl_scheduler: wdl::ConstantWDL{ value: 0.0 },
@@ -255,10 +258,10 @@ fn main() {
     trainer.run(&cos_schedule, &settings, &data_loader);
 
     let exp_schedule = TrainingSchedule {
-        net_id: "d240".to_string(),
+        net_id: "e240".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps{ batch_size, batches_per_superbatch, start_superbatch: exp_start_sb, end_superbatch: exp_final_sb - 1 },
-        wdl_scheduler: wdl::ConstantWDL{ value: 0.0 },
+        wdl_scheduler: wdl::RangedLinearDecayWDL{ initial_wdl: 0.0, final_wdl: 0.10, start_superbatch: exp_start_sb, end_superbatch: exp_final_sb - 1 },
         lr_scheduler: exp_lr_schedule,
         save_rate: 10,
     };
