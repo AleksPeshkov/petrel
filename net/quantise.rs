@@ -75,10 +75,13 @@ fn main() {
         ])
         .inputs(Chess768hm).dual_perspective()
         .build(|builder, my_inputs, op_inputs| {
-            let q0 = 1.0 / 32.0;
+            let q0 = 1.0 / 64.0;
             let mut w0x = rng::vec_f32(768*ACC_UNITS, 0.0, q0, true);
             let mut w0y = rng::vec_f32(768*ACC_UNITS, 0.0, q0 / 2.0, true);
             {
+                // x,y correlation
+                for j in 0..768*ACC_UNITS { w0y[j] += w0x[j]; }
+
                 for side in 0..2 {
                     let piece = 5; // King
                     for square in 0..64 {
@@ -97,8 +100,8 @@ fn main() {
 
             let mut l1w_init = vec![0.0; 2*ACC_NEURONS];
             {
-                let w1 = 1.0 / 32.0;
-                let signs = [(w1, w1), (w1, -w1), (-w1, w1), (-w1, -w1)];
+                let w1 = 1.0 / 64.0;
+                let signs = [(w1, w1), (-w1, -w1), (w1, -w1), (-w1, w1)];
 
                 for i in 0..ACC_UNITS {
                     let (wa, wb) = signs[i % 4];
@@ -125,6 +128,6 @@ fn main() {
             l1w.matmul( qm.concat(qo).sqrrelu() )
         });
 
-    trainer.load_from_checkpoint("checkpoints/d240-240/");
+    trainer.load_from_checkpoint("checkpoints/e240-240/");
     trainer.save_to_checkpoint("quantised/");
 }
