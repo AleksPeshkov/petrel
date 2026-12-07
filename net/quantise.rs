@@ -8,7 +8,7 @@ use bullet_lib::{
 
 fn main() {
     const CPU_THREADS: usize = 16;
-    const LOSS_POW: f32 = 2.6;
+    const LOSS_POW: f32 = 2.3;
 
     const ACC_NEURONS: usize = 1024;
     const UNIT_SIZE: usize = 2;
@@ -17,7 +17,7 @@ fn main() {
 
     const QW0: f32 = 1024.0; // seems safe and large enough for 16-bit accumulator
     const WDL: f32 = 400.0;  // implicit output conversion 1.0 = 400 centipawns
-    const QW1: f32 = 32.0 * WDL; // 2^5 * WDL
+    const QW1: f32 = 64.0 * WDL; // 2^6 * WDL = 25600
 
     let mut trainer = ValueTrainerBuilder::default().use_threads(CPU_THREADS/2)
         .optimiser(AdamW).loss_fn(|output, target| output.sigmoid().power_error(target, LOSS_POW))
@@ -75,10 +75,13 @@ fn main() {
         ])
         .inputs(Chess768hm).dual_perspective()
         .build(|builder, my_inputs, op_inputs| {
-            let q0 = 1.0 / 32.0;
+            let q0 = 1.0 / 64.0;
             let mut w0x = rng::vec_f32(768*ACC_UNITS, 0.0, q0, true);
             let mut w0y = rng::vec_f32(768*ACC_UNITS, 0.0, q0 / 2.0, true);
             {
+                // x,y correlation
+                for j in 0..768*ACC_UNITS { w0y[j] += w0x[j]; }
+
                 for side in 0..2 {
                     let piece = 5; // King
                     for square in 0..64 {
@@ -97,8 +100,8 @@ fn main() {
 
             let mut l1w_init = vec![0.0; 2*ACC_NEURONS];
             {
-                let w1 = 1.0 / 32.0;
-                let signs = [(w1, w1), (w1, -w1), (-w1, w1), (-w1, -w1)];
+                let w1 = 1.0 / 64.0;
+                let signs = [(w1, w1), (-w1, -w1), (w1, -w1), (-w1, w1)];
 
                 for i in 0..ACC_UNITS {
                     let (wa, wb) = signs[i % 4];
@@ -123,6 +126,6 @@ fn main() {
             l1w.matmul(qm.concat(qo))
         });
 
-    trainer.load_from_checkpoint("checkpoints/b-120/");
+    trainer.load_from_checkpoint("checkpoints/e240-120/");
     trainer.save_to_checkpoint("quantised/");
 }
