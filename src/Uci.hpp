@@ -21,6 +21,9 @@ class UciPosition : public PositionMoves {
     istream& readMove(istream&, Square&, Square&) const;
 
 public:
+    UciPosition () { setStartPos(); }
+
+    void setStartPos();
     void readFen(istream&);
     void playMoves(istream&, Repetitions&);
 
@@ -70,7 +73,7 @@ class Uci {
     mutable node_count_t lastInfoNodes_{0}; // avoid output duplicate 'info nps'
     mutable node_count_t lastNpsNodes_{0}; // avoid output instant nps for too short interval
     mutable TimePoint lastInfoTime_{}; // time for lastInfoNodes_
-    mutable TimePoint lastNpsTime_{}; // time for lastNpsTime_
+    mutable TimePoint lastNpsTime_{}; // time for lastNpsNodes_
 
 // log pretty printing:
 
@@ -119,22 +122,21 @@ private:
     void ucinewgame();
     void position();
     void go();
+    void wait();
     void stop();
     void ponderhit();
-    void wait();
     void bench();
     void perft();
 
     void newGame();
     void newSearch(bool isGo = true);
-    void readStartPos();
     void setPositionMoves();
     void setHash();
     void setDebugOn();
 
+    bool isInfinite() const { return limits.pondering() || infinite_; }
     void swapBestMove(std::string&);
     void outputBestMove();
-
     void info_bestmove();
     void info_perft_bestmove() const;
 
@@ -142,13 +144,13 @@ private:
     template <bool = false> ostream& info_nps(ostream&) const;
     ostream& info_pv(ostream&) const;
 
-    void info(std::string_view) const; // output to log file
-    void log(io::char_type tag, std::string_view) const; // log messages to the logFile named by logFileName
     void _log(io::char_type tag, std::string_view, bool flush = true) const; // write into logFile without mutex and logFileName check
+    void log(io::char_type tag, std::string_view) const; // log messages to the logFile named by logFileName
+    void info(std::string_view) const; // output to log file
 
 public:
     Uci (ostream&);
-   ~Uci () { stop(); wait(); }
+   ~Uci () { stop(); }
     void processInput(istream&); // process UCI input commands
     void bench(std::string_view goLimits);
     void setAppName(std::string_view appName) { if (!appName.empty()) { appName_ = appName; } }
@@ -156,9 +158,7 @@ public:
     void output(std::string_view, bool flush = true) const; // output to cout and (if debugOn_) to log file
     COLD void error(std::string_view prefix, std::string_view suffix = {}) const; // output to cerr and log file
 
-    constexpr ChessVariant chessVariant() const { return chessVariant_; }
     constexpr Color colorToMove(Ply ply = 0_ply) const { return position_.colorToMove(ply); }
-    constexpr auto fullMoveNumber(Ply ply = 0_ply) const { return position_.fullMoveNumber(ply); }
     constexpr const auto& moves() const { return position_.moves(); }
 
     void info_pv() const;
@@ -166,6 +166,7 @@ public:
     void info_perft_currmove(int moveCount, Move currentMove, node_count_t) const;
     void savePv(); // update TT with latest PV (in case it have been overwritten)
 
+//Node::assert_fail()
     void move(ostream&, Move, Ply = 0_ply) const;
     void fen(ostream&, const Position&, Ply = 0_ply) const;
 };

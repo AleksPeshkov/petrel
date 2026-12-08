@@ -145,10 +145,10 @@ private:
     Score score_; // latest PV root score
 
 public:
-    PrincipalVariation () { newSearch({}, {}); }
+    PrincipalVariation () { newSearch({}); }
 
     // init with one-move PV
-    void newSearch(Move rootMove, Score score) {
+    void newSearch(Move rootMove, Score score = {}) {
         depth_ = 0_ply;
         score_ = score;
 
@@ -241,7 +241,7 @@ public:
     constexpr auto getMove(Ply ply) const {
         assert (ply < size());
         auto move = pv_[{+ply}];
-        assert (move.isAny());
+        assert (move.isAny() || ply == 0_ply);
         return move;
     }
 };

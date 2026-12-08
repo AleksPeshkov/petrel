@@ -541,81 +541,6 @@ thread_local std::ostringstream Output::ob;
 
 } // anonymous namespace
 
-istream& UciPosition::readMove(istream& is, Square& from, Square& to) const {
-    auto before = is.tellg();
-    is >> from >> to;
-    if (!is) { return io::fail_pos(is, before); }
-
-    if (colorToMove_.is(Black)) { from = ~from; to = ~to; }
-
-    if (!_(My).has(from)) { return io::fail_pos(is, before); }
-
-    // convert special moves (castling, promotion, ep) to the internal move format
-    if (_(My).isPawn(from)) {
-        if (from.isOn(Rank7)) {
-            Officer promoted{Queen}; // default
-            is >> promoted;
-            is.clear(); // promotion piece is optional
-            to = {to.file(), ::rankOf(promoted)};
-            return is;
-        }
-
-        if (from.isOn(Rank5) && _(Op).hasEnPassant() && _(Op).fileEnPassant().is(to.file())) {
-            to = {to.file(), Rank5};
-            return is;
-        }
-
-        // else is normal pawn move
-        return is;
-    }
-
-    if (_(My).isKing(from)) {
-        if (_(My).has(to)) { // Chess960 castling encoding
-            if (!_(My).isCastling(to)) { return io::fail_pos(is, before); }
-
-            std::swap(from, to);
-            return is;
-        }
-        if (from.is(E1) && to.is(G1)) {
-            if (!_(My).has(H1) || !_(My).isCastling(H1)) { return io::fail_pos(is, before); }
-
-            from = H1; to = E1;
-            return is;
-        }
-        if (from.is(E1) && to.is(C1)) {
-            if (!_(My).has(A1) || !_(My).isCastling(A1)) { return io::fail_pos(is, before); }
-
-            from = A1; to = E1;
-            return is;
-        }
-        // else is normal king move
-    }
-
-    return is;
-}
-
-void UciPosition::playMoves(istream& is, Repetitions& repetitions) {
-    while (is >> std::ws && !is.eof()) {
-        auto before = is.tellg();
-
-        Square from; Square to;
-
-        if (!readMove(is, from, to) || !isPossibleMove(from, to)) {
-            io::fail_pos(is, before);
-            return;
-        }
-
-        Position::makeMove(from, to);
-        generateMoves();
-        colorToMove_ = ~colorToMove_;
-
-        if (rule50() == 0_ply) { repetitions = {}; }
-        repetitions.push(colorToMove_, z());
-
-        if (colorToMove_.is(White)) { ++fullMoveNumber_; }
-    }
-}
-
 istream& UciPosition::readBoard(istream& is) {
     FenToBoard board;
     if (!read(is, board)) { return is; };
@@ -695,6 +620,90 @@ void UciPosition::readFen(istream& is) {
     generateMoves();
 }
 
+void UciPosition::setStartPos() {
+    static std::istringstream startpos{"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"};
+    readFen(startpos);
+
+    // rewind for next use:
+    startpos.clear();
+    startpos.seekg(0);
+}
+
+istream& UciPosition::readMove(istream& is, Square& from, Square& to) const {
+    auto before = is.tellg();
+    is >> from >> to;
+    if (!is) { return io::fail_pos(is, before); }
+
+    if (colorToMove_.is(Black)) { from = ~from; to = ~to; }
+
+    if (!_(My).has(from)) { return io::fail_pos(is, before); }
+
+    // convert special moves (castling, promotion, ep) to the internal move format
+    if (_(My).isPawn(from)) {
+        if (from.isOn(Rank7)) {
+            Officer promoted{Queen}; // default
+            is >> promoted;
+            is.clear(); // promotion piece is optional
+            to = {to.file(), ::rankOf(promoted)};
+            return is;
+        }
+
+        if (from.isOn(Rank5) && _(Op).hasEnPassant() && _(Op).fileEnPassant().is(to.file())) {
+            to = {to.file(), Rank5};
+            return is;
+        }
+
+        // else is normal pawn move
+        return is;
+    }
+
+    if (_(My).isKing(from)) {
+        if (_(My).has(to)) { // Chess960 castling encoding
+            if (!_(My).isCastling(to)) { return io::fail_pos(is, before); }
+
+            std::swap(from, to);
+            return is;
+        }
+        if (from.is(E1) && to.is(G1)) {
+            if (!_(My).has(H1) || !_(My).isCastling(H1)) { return io::fail_pos(is, before); }
+
+            from = H1; to = E1;
+            return is;
+        }
+        if (from.is(E1) && to.is(C1)) {
+            if (!_(My).has(A1) || !_(My).isCastling(A1)) { return io::fail_pos(is, before); }
+
+            from = A1; to = E1;
+            return is;
+        }
+        // else is normal king move
+    }
+
+    return is;
+}
+
+void UciPosition::playMoves(istream& is, Repetitions& repetitions) {
+    while (is >> std::ws && !is.eof()) {
+        auto before = is.tellg();
+
+        Square from; Square to;
+
+        if (!readMove(is, from, to) || !isPossibleMove(from, to)) {
+            io::fail_pos(is, before);
+            return;
+        }
+
+        Position::makeMove(from, to);
+        generateMoves();
+        colorToMove_ = ~colorToMove_;
+
+        if (rule50() == 0_ply) { repetitions = {}; }
+        repetitions.push(colorToMove_, z());
+
+        if (colorToMove_.is(White)) { ++fullMoveNumber_; }
+    }
+}
+
 // fast exit: return the first legal move found
 Move UciPosition::firstRootMove() const {
     for (Pi pi : _(My).any()) {
@@ -704,23 +713,29 @@ Move UciPosition::firstRootMove() const {
     return {};
 }
 
-TimePoint SearchLimits::newSearch() {
-    stop_.store(false, std::memory_order_release);
-    nodes_ = 0;
-    quotaCounter_ = 0;
-    quotaLimit_ = QuotaLimit;
-    lastMove_ = {};
-    searchStartTime_ = timeNow();
-    return searchStartTime_;
-}
+void UciLimits::readGo(istream& is) {
+    time = {0ms, 0ms}; // `wtime`/`btime`
+    inc = {0ms, 0ms}; // `winc`/`binc`
+    movetime = {0ms};
+    nodes = NodeLimitNone;
+    movestogo = 0;
+    depth = Ply::last();
+    ponder = false;
+    infinite = false;
 
-void SearchLimits::stop() {
-    pondering_.store(false, std::memory_order_relaxed);
-    stop_.store(true, std::memory_order_release);
-}
-
-void SearchLimits::ponderhit() {
-    pondering_.store(false, std::memory_order_relaxed);
+    while (is >> std::ws, !is.eof()) {
+        if      (io::consume(is, "wtime"))    { is >> time[White]; }
+        else if (io::consume(is, "btime"))    { is >> time[Black]; }
+        else if (io::consume(is, "winc"))     { is >> inc[White]; }
+        else if (io::consume(is, "binc"))     { is >> inc[Black]; }
+        else if (io::consume(is, "movetime")) { is >> movetime; }
+        else if (io::consume(is, "nodes"))    { is >> nodes; }
+        else if (io::consume(is, "movestogo")){ is >> movestogo; if (movestogo < 0) { movestogo = 0; } }
+        else if (io::consume(is, "depth"))    { int d; is >> d;  if (Ply::isOk(d)) { depth = Ply{d}; } }
+        else if (io::consume(is, "ponder"))   { ponder = true; }
+        else if (io::consume(is, "infinite")) { infinite = true; }
+        else { break; }
+    }
 }
 
 bool SearchLimits::setLimits(const UciLimits& go, const UciPosition& position) {
@@ -812,6 +827,25 @@ bool SearchLimits::setLimits(const UciLimits& go, const UciPosition& position) {
     return true;
 }
 
+TimePoint SearchLimits::newSearch() {
+    stop_.store(false, std::memory_order_release);
+    nodes_ = 0;
+    quotaCounter_ = 0;
+    quotaLimit_ = QuotaLimit;
+    lastMove_ = {};
+    searchStartTime_ = timeNow();
+    return searchStartTime_;
+}
+
+void SearchLimits::stop() {
+    pondering_.store(false, std::memory_order_relaxed);
+    stop_.store(true, std::memory_order_release);
+}
+
+void SearchLimits::ponderhit() {
+    pondering_.store(false, std::memory_order_relaxed);
+}
+
 Uci::Uci(ostream& os) :
     inputLine{std::string(1024, '\0')}, // preallocate 1024 bytes (~100 full moves)
     out_{os},
@@ -833,7 +867,65 @@ void Uci::newGame() {
     go_.isNewGame = true;
 }
 
+void Uci::ucinewgame() {
+    stop();
+
+    newGame();
+    position_.setStartPos();
+    setPositionMoves();
+}
+
+void Uci::setPositionMoves() {
+    repetitions = {};
+    repetitions.push(colorToMove(), position_.z());
+
+    if (consume("moves")) {
+        position_.playMoves(inputLine, repetitions);
+    }
+
+    repetitions.normalize(colorToMove());
+    pv.newSearch({});
+}
+
+void Uci::fen(ostream& os, const Position& pos, Ply ply) const {
+    ::fen(os, pos, colorToMove(ply), chessVariant_, position_.fullMoveNumber(ply));
+}
+
+void Uci::position() {
+    if (!leftUnparsedInput()) {
+        Output ob;
+        ob << "info" << Score{ position_.evaluate() };
+        ob << " fen "; fen(ob, position_);
+        return;
+    }
+
+    stop();
+
+#ifndef NDEBUG
+    debugPosition = inputLine.str();
+#endif
+
+    if (consume("fen")) {
+        position_.readFen(inputLine);
+    } else if (consume("startpos")) {
+        position_.setStartPos();
+    }
+    setPositionMoves();
+
+    auto z = position_.z();
+    auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(z), z);
+    if (!ttHit) { return; }
+
+    auto ttMove = ttEntry.ttMove(z);
+    if (ttMove.isNone()) { return; }
+    if (!position_.isPossibleMove(ttMove.from(), ttMove.to())) { return; }
+
+    pv.newSearch(position_.toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score(0_ply) : Score{});
+}
+
 void Uci::newSearch(bool isGo) {
+    stop();
+
     the_tt.newSearch(the_ttMeta.writes > 0, isGo);
     the_ttMeta.newSearch();
 
@@ -844,6 +936,94 @@ void Uci::newSearch(bool isGo) {
     lastInfoTime_ = lastNpsTime_ = limits.newSearch();
     lastInfoNodes_ = lastNpsNodes_ = 0;
     rootBestMoves = {};
+    pv.newSearch(pv.getMove(0_ply), pv.score()); // truncate previous PV to 1 ply
+}
+
+void Uci::go() {
+    newSearch();
+
+#ifndef NDEBUG
+    debugGo = inputLine.str();
+#endif
+
+    do {
+        go_.readGo(inputLine);
+        infinite_ = go_.infinite;
+
+        if (!limits.setLimits(go_, position_)) { break; } // no time left to search
+        if (position_.movesTotal() == 0) { break; } // nothing to search
+        if (position_.movesTotal() == 1 && !isInfinite()) { break; } //TODO: add ponder TT move
+
+        bool started = mainSearchThread.start([this] {
+            searchStack[0_ply].searchRoot(position_);
+            info_bestmove();
+        });
+
+        if (!started) {
+            error("search thread failed to start");
+            break;
+        }
+
+        go_.isNewGame = false;
+        std::this_thread::yield();
+        return; // normal exit
+    } while (false);
+
+    // early exit
+    info_bestmove();
+}
+
+void Uci::info_bestmove() {
+    Output ob;
+    auto delayedOutput = isInfinite();
+
+    if (limits.getNodes() > 0) {
+        ob << "info depth " << pv.depth(); info_nps(ob); info_pv(ob);
+        if (delayedOutput) { ob.flush(); } else { ob << '\n'; }
+    }
+
+    Move bestmove = pv.getMove(0_ply);
+    if (bestmove.isNone()) { bestmove = position_.firstRootMove(); }
+
+    ob << "bestmove"; move(ob, bestmove);
+    if (go_.canPonder && pv.size() > 1_ply) {
+        ob << " ponder"; move(ob, pv.getMove(1_ply), 1_ply);
+    }
+
+    if (delayedOutput) {
+        std::string bestMove{ ob.view() };
+        swapBestMove(bestMove); // save bestmove for later output
+        if (!bestMove.empty()) { error("old bestmove ignored: ", bestMove); }
+        ob.clear(); // prevent sending now
+    }
+}
+
+void Uci::wait() {
+    mainSearchThread.waitNotBusy();
+}
+
+void Uci::stop() {
+    infinite_ = false;
+    outputBestMove();
+    limits.stop();
+    wait();
+}
+
+void Uci::ponderhit() {
+    outputBestMove();
+    limits.ponderhit();
+    std::this_thread::yield();
+}
+
+void Uci::outputBestMove() {
+    std::string bestmove; // empty
+    swapBestMove(bestmove); // cleanup
+    output(bestmove); // usually empty and does nothing
+}
+
+void Uci::swapBestMove(std::string& bestmove) {
+    std::scoped_lock lock{bestmoveMutex};
+    bestmove_.swap(bestmove);
 }
 
 void Uci::output(std::string_view message, bool flush) const {
@@ -899,31 +1079,6 @@ void Uci::log(io::char_type tag, std::string_view message) const {
     }
 }
 
-void Uci::move(ostream& os, Move move, Ply ply) const {
-    ::move(os, move, colorToMove(ply), chessVariant());
-}
-
-void Uci::fen(ostream& os, const Position& pos, Ply ply) const {
-    ::fen(os, pos, colorToMove(ply), chessVariant(), fullMoveNumber(ply));
-}
-
-ostream& Uci::info_pv(ostream& os) const {
-    os << pv.score();
-
-    auto pvSize{ pv.size() };
-    if (pvSize == 0_ply) { return os; } // empty PV (no legal moves at root)
-
-    os << " pv";
-    {
-        Color color{ colorToMove() };
-        for (Ply ply{0}; ply < pvSize; ++ply) {
-            ::move(os, pv.getMove(ply), color, chessVariant());
-            color = ~color;
-        }
-    }
-    return os;
-}
-
 void Uci::error(std::string_view prefix, std::string_view suffix) const {
     Output ob;
     ob << appName_ << " " << pid_ << " " << prefix << suffix << '\n';
@@ -970,6 +1125,83 @@ void Uci::info(std::string_view message) const {
     log('*', message);
 }
 
+template <bool Instant>
+ostream& Uci::info_nps(ostream& os) const {
+    auto nodes = limits.getNodes();
+    auto time = ::timeNow();
+
+    os << " nodes " << nodes;
+
+    auto elapsedTime = time - limits.searchStartTime();
+    if (elapsedTime >= 1ms) {
+        os << " time " << elapsedTime;
+
+        // for average nps
+        auto deltaNodes = nodes;
+        auto deltaTime = elapsedTime;
+
+        if constexpr (Instant) {
+            if (nodes - lastInfoNodes_ >= 1000 && time - lastInfoTime_ >= 1ms) {
+                // common case
+                lastNpsNodes_ = lastInfoNodes_;
+                lastNpsTime_ = lastInfoTime_;
+            }
+
+            // smooth nps by using larger interval
+            deltaNodes = nodes - lastNpsNodes_;
+            deltaTime = time - lastNpsTime_;
+        }
+
+        if (deltaNodes > 0) {
+            os << " nps " << ::nps(deltaNodes, deltaTime);
+        }
+    }
+
+    lastInfoNodes_ = nodes;
+    lastInfoTime_ = time;
+    return os;
+}
+
+void Uci::move(ostream& os, Move move, Ply ply) const {
+    ::move(os, move, colorToMove(ply), chessVariant_);
+}
+
+ostream& Uci::info_pv(ostream& os) const {
+    os << pv.score();
+
+    auto pvSize{ pv.size() };
+    if (pvSize == 0_ply) { return os; } // empty PV (no legal moves at root)
+
+    os << " pv";
+    {
+        Color color{ colorToMove() };
+        for (Ply ply{0}; ply < pvSize; ++ply) {
+            ::move(os, pv.getMove(ply), color, chessVariant_);
+            color = ~color;
+        }
+    }
+    return os;
+}
+
+void Uci::info_pv() const {
+#ifdef NDEBUG
+    bool flush = limits.getNodes() >= 1'000'000;
+#else
+    bool flush = true;
+#endif
+
+    Output ob{flush};
+    ob << "info depth " << pv.depth(); info_nps<true>(ob); info_pv(ob);
+}
+
+void Uci::isready() const {
+    Output ob;
+    ob << "readyok";
+    if (hasNewNodes()) {
+        ob << "\ninfo depth " << pv.depth(); info_nps<true>(ob); info_pv(ob);
+    }
+}
+
 void Uci::processInput(istream& is) {
     std::string currentLine(1024, '\0'); // preallocate 1024 bytes (~100 full moves)
     while (std::getline(is, currentLine)) {
@@ -1012,7 +1244,7 @@ void Uci::uciok() const {
         << " default " << ::mebi(the_tt.size());
     ob << "\noption name Move Overhead type spin min " << UciLimits::MoveOverheadDefault << " max 10000 default " << go_.moveOverhead;
     ob << "\noption name Ponder type check default " << (go_.canPonder ? "true" : "false");
-    ob << "\noption name UCI_Chess960 type check default " << (chessVariant().is(Chess960) ? "true" : "false");
+    ob << "\noption name UCI_Chess960 type check default " << (chessVariant_.is(Chess960) ? "true" : "false");
     ob << "\noption name Debug type check default " << (debugOn_ ? "true" : "false");
     ob << "\noption name Debug Log File type string default " << (logFileName.empty() ? "<empty>" : logFileName);
     ob << "\nuciok";
@@ -1120,6 +1352,8 @@ void Uci::setDebugOn() {
 }
 
 void Uci::setHash() {
+    stop();
+
     size_t quantity = 0;
     inputLine >> quantity;
     if (!inputLine) {
@@ -1154,77 +1388,7 @@ void Uci::setHash() {
     }
 
     the_tt.setSize(quantity);
-    newGame();
-}
-
-void Uci::ucinewgame() {
-    newGame();
-    readStartPos();
-    setPositionMoves();
-}
-
-void Uci::readStartPos() {
-    static std::istringstream startpos{"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"};
-    position_.readFen(startpos);
-
-    // rewind for next use:
-    startpos.clear();
-    startpos.seekg(0);
-}
-
-void Uci::position() {
-    if (!leftUnparsedInput()) {
-        Output ob;
-        ob << "info" << Score{ position_.evaluate() };
-        ob << " fen "; fen(ob, position_);
-        return;
-    }
-
-    wait();
-
-#ifndef NDEBUG
-    debugPosition = inputLine.str();
-#endif
-
-    if (consume("fen")) {
-        position_.readFen(inputLine);
-    } else if (consume("startpos")) {
-        readStartPos();
-    }
-
-    setPositionMoves();
-}
-
-void Uci::setPositionMoves() {
-    repetitions = {};
-    repetitions.push(colorToMove(), position_.z());
-
-    if (consume("moves")) {
-        position_.playMoves(inputLine, repetitions);
-    }
-
-    repetitions.normalize(colorToMove());
-
-    do {
-        auto z = position_.z();
-        auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(z), z);
-        if (!ttHit) { break; }
-
-        auto ttMove = ttEntry.ttMove(z);
-        if (ttMove.isNone()) { break; }
-        if (!position_.isPossibleMove(ttMove.from(), ttMove.to())) { break; }
-
-        Score score{};
-        if (ttEntry.bound().is(ExactBound)) {
-            score = ttEntry.score(0_ply);
-        }
-
-        pv.newSearch(position_.toMove(ttMove), score);
-        return;
-    } while (false);
-
-    // TT miss
-    pv.newSearch(position_.firstRootMove(), {}); // some legal move in worst case
+    the_ttMeta.newGame();
 }
 
 void Uci::savePv() {
@@ -1250,185 +1414,6 @@ void Uci::savePv() {
         pos.makeMove(move.from(), move.to());
         score = -score;
         depth -= 1_ply;
-    }
-}
-
-void Uci::go() {
-    newSearch();
-
-    do {
-        #ifndef NDEBUG
-            debugGo = inputLine.str();
-        #endif
-
-        if (position_.movesTotal() == 0) { break; } // nothing to search
-
-        go_.readGo(inputLine);
-        if (leftUnparsedInput()) { break; } // parsing error
-        infinite_ = go_.infinite;
-
-        if (position_.movesTotal() == 1) {
-            // immediate move, not an error case, optimization
-            //TODO: add ponder move
-            info_bestmove();
-            return;
-        } else if (limits.setLimits(go_, position_)) {
-            auto started = mainSearchThread.start([this] {
-                searchStack[0_ply].searchRoot(position_);
-                info_bestmove();
-            });
-            if (!started) { break; }
-
-            go_.isNewGame = false;
-            std::this_thread::yield();
-            return;
-        }
-    } while (false);
-
-    // error: search not started, report some bestmove without any search
-    {
-        Output ob;
-        ob << "bestmove"; move(ob, pv.getMove(0_ply));
-    }
-
-    std::string bestmove; // empty
-    swapBestMove(bestmove); // cleanup
-
-    if (bestmove.empty()) {
-        error("search not started");
-    } else {
-        error("search not started, bestmove was not empty: ", bestmove);
-    }
-}
-
-void UciLimits::readGo(istream& is) {
-    time = {0ms, 0ms}; // `wtime`/`btime`
-    inc = {0ms, 0ms}; // `winc`/`binc`
-    movetime = {0ms};
-    nodes = NodeLimitNone;
-    movestogo = 0;
-    depth = Ply::last();
-    ponder = false;
-    infinite = false;
-
-    while (is >> std::ws, !is.eof()) {
-        if      (io::consume(is, "wtime"))    { is >> time[White]; }
-        else if (io::consume(is, "btime"))    { is >> time[Black]; }
-        else if (io::consume(is, "winc"))     { is >> inc[White]; }
-        else if (io::consume(is, "binc"))     { is >> inc[Black]; }
-        else if (io::consume(is, "movetime")) { is >> movetime; }
-        else if (io::consume(is, "nodes"))    { is >> nodes; }
-        else if (io::consume(is, "movestogo")){ is >> movestogo; if (movestogo < 0) { movestogo = 0; } }
-        else if (io::consume(is, "depth"))    { int d; is >> d;  if (Ply::isOk(d)) { depth = Ply{d}; } }
-        else if (io::consume(is, "ponder"))   { ponder = true; }
-        else if (io::consume(is, "infinite")) { infinite = true; }
-        else { break; }
-    }
-}
-
-void Uci::outputBestMove() {
-    std::string bestmove; // empty
-    swapBestMove(bestmove); // cleanup
-    output(bestmove); // usually empty and does nothing
-}
-
-void Uci::swapBestMove(std::string& bestmove) {
-    std::scoped_lock lock{bestmoveMutex};
-    bestmove_.swap(bestmove);
-}
-
-void Uci::stop() {
-    infinite_ = false;
-    outputBestMove();
-    limits.stop();
-    std::this_thread::yield();
-}
-
-void Uci::ponderhit() {
-    outputBestMove();
-    limits.ponderhit();
-    std::this_thread::yield();
-}
-
-void Uci::wait() {
-    mainSearchThread.waitNotBusy();
-}
-
-template <bool Instant>
-ostream& Uci::info_nps(ostream& os) const {
-    auto nodes = limits.getNodes();
-    auto time = ::timeNow();
-
-    os << " nodes " << nodes;
-
-    auto elapsedTime = time - limits.searchStartTime();
-    if (elapsedTime >= 1ms) {
-        os << " time " << elapsedTime;
-
-        // for average nps
-        auto deltaNodes = nodes;
-        auto deltaTime = elapsedTime;
-
-        if constexpr (Instant) {
-            if (nodes - lastInfoNodes_ >= 1000 && time - lastInfoTime_ >= 1ms) {
-                // common case
-                lastNpsNodes_ = lastInfoNodes_;
-                lastNpsTime_ = lastInfoTime_;
-            }
-
-            // smooth nps by using larger interval
-            deltaNodes = nodes - lastNpsNodes_;
-            deltaTime = time - lastNpsTime_;
-        }
-
-        if (deltaNodes > 0) {
-            os << " nps " << ::nps(deltaNodes, deltaTime);
-        }
-    }
-
-    lastInfoNodes_ = nodes;
-    lastInfoTime_ = time;
-    return os;
-}
-
-void Uci::info_pv() const {
-#ifdef NDEBUG
-    bool flush = limits.getNodes() >= 1'000'000;
-#else
-    bool flush = true;
-#endif
-
-    Output ob{flush};
-    ob << "info depth " << pv.depth(); info_nps<true>(ob); info_pv(ob);
-}
-
-void Uci::info_bestmove() {
-    Output ob;
-    auto delayed = limits.pondering() || infinite_;
-
-    if (limits.getNodes() > 0) {
-        ob << "info depth " << pv.depth(); info_nps(ob); info_pv(ob);
-        if (delayed) { ob.flush(); } else { ob << '\n'; }
-    }
-
-    ob << "bestmove"; move(ob, pv.getMove(0_ply));
-    if (go_.canPonder && pv.size() > 1_ply) {
-        ob << " ponder"; move(ob, pv.getMove(1_ply), 1_ply);
-    }
-
-    if (delayed) {
-        std::string bestmove{ ob.view() };
-        swapBestMove(bestmove); // save bestmove for later output
-        if (!bestmove.empty()) { error("old bestmove ignored: ", bestmove); }
-        ob.clear(); // prevent sending now
-    }
-}
-
-void Uci::isready() const {
-    Output ob;
-    ob << "readyok";
-    if (hasNewNodes()) {
-        ob << "\ninfo depth " << pv.depth(); info_nps<true>(ob); info_pv(ob);
     }
 }
 
@@ -1511,6 +1496,7 @@ void Uci::bench(std::string_view goLimits) {
         inputLine.clear();
         inputLine.str({fen.data(), fen.size()});
 
+        newGame();
         position_.readFen(inputLine);
         setPositionMoves();
 
@@ -1526,7 +1512,6 @@ void Uci::bench(std::string_view goLimits) {
             ob << "\ngo " << goLimits;
         }
 
-        newGame();
         newSearch();
         if (limits.setLimits(go_, position_)) {
             auto searchStart = lastInfoTime_;
