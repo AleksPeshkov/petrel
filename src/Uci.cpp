@@ -1,3 +1,4 @@
+#include <random>
 #include <set>
 #include "common.hpp"
 #include "perft.hpp"
@@ -719,11 +720,20 @@ void UciPosition::setBench(istream& is) {
     setMoves(is);
 }
 
-// fast exit: return the first legal move found
-Move UciPosition::firstRootMove() const {
+Move UciPosition::randomMove() const {
+    static std::minstd_rand rng{std::random_device{}()};
+
+    if (movesTotal() == 0) { return {}; }
+
+    int target = std::uniform_int_distribution{0, movesTotal()-1}(rng);
     for (Pi pi : _(My).any()) {
-        if (bbMovesOf(pi).isNone()) { continue; }
-        return toMove(_(My).sq(pi), bbMovesOf(pi).first());
+        Bb bb{ bbMovesOf(pi) };
+        int count = bb.popcount();
+        if (target < count) {
+            while (target--) { ++bb; }
+            return toMove(_(My).sq(pi), *bb);
+        }
+        target -= count;
     }
     return {};
 }
@@ -980,7 +990,7 @@ void Uci::info_bestmove() {
     }
 
     Move bestmove = pv.move();
-    if (bestmove.isNone()) { bestmove = position_.firstRootMove(); }
+    if (bestmove.isNone()) { bestmove = position_.randomMove(); }
 
     ob << "bestmove"; move(ob, bestmove);
     if (go_.canPonder && pv.size() > 1_ply) {
