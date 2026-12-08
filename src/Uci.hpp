@@ -31,7 +31,7 @@ public:
     void setBench(istream&);
     void setIncremental(istream&);
 
-    Move firstRootMove() const;
+    Move randomMove() const;
     constexpr const auto& repetitions() const { return repetitions_; }
     constexpr Side sideOf(Color color) const { return colorToMove_.is(color) ? My : Op; }
     constexpr Color colorToMove(Ply ply = {}) const { return colorToMove_.ply(ply); }
