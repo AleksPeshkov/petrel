@@ -27,7 +27,7 @@ public:
     void readFen(istream&);
     void playMoves(istream&, Repetitions&);
 
-    Move firstRootMove() const;
+    Move randomMove() const;
 
     constexpr Side sideOf(Color color) const { return colorToMove_.is(color) ? My : Op; }
     constexpr Color colorToMove(Ply ply = 0_ply) const { return colorToMove_.ply(ply); }
