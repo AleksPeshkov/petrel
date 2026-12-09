@@ -27,29 +27,29 @@ struct CACHE_ALIGN Nnue {
     using DualAcc = array<Acc, Side>;
 
     using W0 = array<_t, Fi, AccIndex, UnitIndex>; // QW0 = 2^10
-    using W1 = array<_t, Side, AccIndex, UnitIndex>; // QW1 = 2^5 * WDL
+    using W1 = array<_t, Side, AccIndex, UnitIndex>; // QW1 = 2^6 * WDL
 
     i32_t evaluate(const DualAcc& dacc) const {
-        i32x8_t sum10{};
+        i32x8_t sum11{};
         for (auto side : range<Side>()) {
             for (auto n : range<AccIndex>()) {
                 auto x10 = dacc[side][n][UnitX]; // x: QW0 = 2^10
                 auto y10 = dacc[side][n][UnitY]; // y: QW0 = 2^10
-                auto wx5 = this->w1[side][n][UnitX]; // Wx: QW1 = 2^5 * WDL
-                auto wy5 = this->w1[side][n][UnitY]; // Wy: QW1 = 2^5 * WDL
+                auto wx6 = this->w1[side][n][UnitX]; // Wx: QW1 = 2^6 * WDL
+                auto wy6 = this->w1[side][n][UnitY]; // Wy: QW1 = 2^6 * WDL
 
                 auto rx10 = relu(x10);
                 auto ry10 = relu(y10);
                 auto g10 = rx10 - ry10; // sign gate and absolute differencial signal
-                auto w5 = g10 > 0 ? wx5 : wy5; // W = rx > ry ? Wx : Wy
+                auto w6 = g10 > 0 ? wx6 : wy6; // W = rx > ry ? Wx : Wy
 
-                auto s0 = mulhrs_i16(w5, g10); // W * |rx-ry|: WDL
-                auto a10 = madd_i16(s0, g10); // W * (rx-ry)^2 : 2^10 * WDL
-                sum10 += a10; // 32 addends per side
+                auto s1 = mulhrs_i16(w6, g10); // W * |rx-ry|: 2 * WDL
+                auto a11 = madd_i16(s1, g10); // W * (rx-ry)^2 : 2^11 * WDL
+                sum11 += a11; // 32 addends per side
             }
         }
-        auto output10 = hadd(sum10); // 2^10 * WDL, bias = 0
-        auto output = output10 >> 10; // WDL
+        auto output11 = hadd(sum11); // 2^11 * WDL, bias = 0
+        auto output = output11 >> 11; // WDL
         return output;
     }
 
