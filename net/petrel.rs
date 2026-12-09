@@ -1,3 +1,4 @@
+use std::f64::consts::PI;
 use acyclib::device::tensor::rng;
 use bullet_lib::{
     game::inputs::Chess768hm,
@@ -157,7 +158,7 @@ fn main() {
 
         // Half-cosine basis: 0.5 * (1 - cos(pi * t / T)) = sin^2(0.5 * pi * t / T) in [0, 1]
         fn cos_decay(elapsed_ds: usize, period_ds: usize) -> f64 {
-            let half_angle_rad = 0.5 * std::f64::consts::PI * (elapsed_ds as f64) / (period_ds as f64);
+            let half_angle_rad = 0.5 * PI * (elapsed_ds as f64) / (period_ds as f64);
             half_angle_rad.sin().powi(2)
         }
 
@@ -221,21 +222,30 @@ fn main() {
     trainer.optimiser.set_params_for_weight("l1w",  AdamWParams{ decay: 0.02,  beta1: 0.95, beta2: 0.9999, min_weight: -MW1, max_weight: MW1 });
 
     let cos_start_sb = 1;
-    let exp_start_sb = 101;
-    let exp_half_life_sb = 10;
-    let exp_packs = 2;
-    let exp_final_sb = exp_start_sb + exp_half_life_sb * exp_packs as usize;
+    let cos_initial_lr: f64 = 8e-4;
+    let exp_final_sb = 241;
+    let exp_final_lr: f64 = 4e-6;
 
-    let exp_initial_lr: f64 = 2.5e-5;
-    let exp_final_lr = exp_initial_lr * 0.5_f64.powi(exp_packs);
+    let exp_initial_lr = cos_initial_lr * 0.5;
+    let num_halvings = (exp_initial_lr / exp_final_lr).log2();
+
+    // Continuous C2 ratio: T_cos / T_half = pi / (2 * ln(2))
+    let total_ds = (exp_final_sb - cos_start_sb) as f64;
+    let c2_factor = PI / (2.0 * 2.0_f64.ln());
+    let implied_half_life = total_ds / (c2_factor + num_halvings);
+
+    // Exact discrete secant bound: 1 + sin(pi / (2 * t_j)) >= (L_j / L_f)^(1 / T_exp)
+    let exp_step_ratio = 2.0_f64.powf(1.0 / implied_half_life);
+    let max_discrete_cos_ds = PI / (2.0 * (exp_step_ratio - 1.0).asin());
+    let exp_start_sb = cos_start_sb + max_discrete_cos_ds.floor() as usize;
 
     let (cos_lr_schedule, exp_lr_schedule) = find_lr_schedules(
         cos_start_sb, exp_start_sb, exp_final_sb,
-        8e-4, exp_initial_lr, exp_final_lr,
+        cos_initial_lr, exp_initial_lr, exp_final_lr,
     );
 
     let cos_schedule = TrainingSchedule {
-        net_id: "b".to_string(),
+        net_id: "b240".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps{ batch_size, batches_per_superbatch, start_superbatch: cos_start_sb, end_superbatch: exp_start_sb - 1 },
         wdl_scheduler: wdl::ConstantWDL{ value: 0.0 },
@@ -245,7 +255,7 @@ fn main() {
     trainer.run(&cos_schedule, &settings, &data_loader);
 
     let exp_schedule = TrainingSchedule {
-        net_id: "b".to_string(),
+        net_id: "b240".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps{ batch_size, batches_per_superbatch, start_superbatch: exp_start_sb, end_superbatch: exp_final_sb - 1 },
         wdl_scheduler: wdl::ConstantWDL{ value: 0.0 },
@@ -253,4 +263,32 @@ fn main() {
         save_rate: 10,
     };
     trainer.run(&exp_schedule, &settings, &data_loader);
+
+/*
+    let extra_sb = 40;
+    let tail_start_sb = exp_final_sb;
+    let tail_final_sb = tail_start_sb + extra_sb;
+
+    // Preserves constant logarithmic slope: L(t + dt) = L(t) * (L_f / L_i)^(dt / T_exp)
+    let tail_final_lr = exp_final_lr
+        * (exp_final_lr / exp_initial_lr).powf(extra_sb as f64 / (exp_final_sb - exp_start_sb) as f64);
+
+    let tail_lr_schedule = lr::RangedExponentialDecayLR {
+        start_superbatch: tail_start_sb,
+        end_superbatch: tail_final_sb,
+        initial_lr: exp_final_lr as f32,
+        final_lr: tail_final_lr as f32,
+    };
+
+    let tail_schedule = TrainingSchedule {
+        net_id: "999".to_string(),
+        eval_scale: data_set_eval_scale,
+        steps: TrainingSteps { batch_size, batches_per_superbatch, start_superbatch: tail_start_sb, end_superbatch: tail_final_sb - 1 },
+        wdl_scheduler: wdl::ConstantWDL { value: 0.0 },
+        lr_scheduler: tail_lr_schedule,
+        save_rate: 10,
+    };
+    //trainer.load_from_checkpoint("checkpoints/b-12/");
+    trainer.run(&tail_schedule, &settings, &data_loader);
+*/
 }
