@@ -608,6 +608,7 @@ ReturnStatus Node::quiescence() {
     if (alpha < score) {
         alpha = score;
         child().beta = -alpha;
+        bound = ExactBound;
     }
 
     assert (child().alpha == -beta);
@@ -619,7 +620,15 @@ ReturnStatus Node::quiescence() {
     assert (!the_uci.pv.isFollowing());
 
     // impossible to capture the king, do not even try to save time
-    return goodCaptures(_(Op).nonKing());
+    RETURN_CUTOFF (goodCaptures(_(Op).nonKing()));
+
+    assert (bound.is(FailLow) || bound.is(ExactBound));
+    assert (bestMove.isNone() || isPseudoLegal(bestMove));
+    assert (score.isOk(ply));
+    if (movesMade() > 0) {
+        saveNode();
+    }
+    return ReturnStatus::Continue;
 }
 
 ReturnStatus Node::goodCaptures(PiMask victims) {
