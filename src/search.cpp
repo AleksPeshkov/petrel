@@ -650,7 +650,14 @@ ReturnStatus Node::quiescence() {
     }
 
     // impossible to capture the king, do not even try to save time
-    return goodCaptures(_(Op).nonKing());
+    RETURN_CUTOFF (goodCaptures(_(Op).nonKing()));
+
+    assert (bound.is(FailLow) || bound.is(ExactBound));
+    assert (bestMove.isNone() || isPseudoLegal(bestMove));
+    if (movesMade() > 0) {
+        saveNode();
+    }
+    return ReturnStatus::Continue;
 }
 
 ReturnStatus Node::goodCaptures(PiMask victims) {
@@ -758,6 +765,7 @@ ReturnStatus Node::contMove(ContIndex::_t ContType, Move move) {
 }
 
 void Node::saveNode() {
+    assert (movesMade() > 0);
     assert (bestMove.isNone() || isPseudoLegal(bestMove));
     assert ((inCheck() && eval.isNone()) || (!inCheck() && eval.isAny() /*&& eval == evaluate()*/));
 
