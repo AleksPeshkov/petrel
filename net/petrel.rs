@@ -247,7 +247,7 @@ fn main() {
         cos_initial_lr, exp_initial_lr, exp_final_lr,
     );
 
-    let cos_schedule = TrainingSchedule {
+    let _cos_schedule = TrainingSchedule {
         net_id: "e240".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps{ batch_size, batches_per_superbatch, start_superbatch: cos_start_sb, end_superbatch: exp_start_sb - 1 },
@@ -255,16 +255,17 @@ fn main() {
         lr_scheduler: cos_lr_schedule,
         save_rate: 10,
     };
-    trainer.run(&cos_schedule, &settings, &data_loader);
+    //trainer.run(&cos_schedule, &settings, &data_loader);
 
     let exp_schedule = TrainingSchedule {
-        net_id: "e240".to_string(),
+        net_id: "f240".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps{ batch_size, batches_per_superbatch, start_superbatch: exp_start_sb, end_superbatch: exp_final_sb - 1 },
-        wdl_scheduler: wdl::RangedLinearDecayWDL{ initial_wdl: 0.0, final_wdl: 0.10, start_superbatch: exp_start_sb, end_superbatch: exp_final_sb - 1 },
+        wdl_scheduler: wdl::RangedLinearDecayWDL{ initial_wdl: 0.0, final_wdl: 0.20, start_superbatch: exp_start_sb, end_superbatch: exp_final_sb - 1 },
         lr_scheduler: exp_lr_schedule,
         save_rate: 10,
     };
+    trainer.load_from_checkpoint("checkpoints/e240-70/");
     trainer.run(&exp_schedule, &settings, &data_loader);
 
 /*
