@@ -4,7 +4,7 @@
 void assertPassed(const char* fen, Square::_t sq, bool shouldBePassed, const char* msg) {
     UciPosition uciPosition;
     std::istringstream is{fen};
-    uciPosition.readFen(is);
+    uciPosition.setBench(is);
     const Position& pos = uciPosition;
 
     Square square{sq};

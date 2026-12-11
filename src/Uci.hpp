@@ -12,26 +12,32 @@
 #include "Tt.hpp"
 
 class UciPosition : public PositionMoves {
+    Repetitions repetitions_;
     Color colorToMove_{White}; //root position side to move color
     int fullMoveNumber_{1}; // number of played full moves from the beginning of the game
 
     istream& readBoard(istream&);
     istream& readCastling(istream&);
     istream& readEnPassant(istream&);
+    void readFen(istream&);
+    void readStartPos();
+
     istream& readMove(istream&, Square&, Square&) const;
+    void readMoves(istream&);
 
 public:
     UciPosition () { setStartPos(); }
 
     void setStartPos();
-    void readFen(istream&);
-    void playMoves(istream&, Repetitions&);
+    void setPosition(istream&);
+    void setBench(istream&);
 
     Move randomMove() const;
 
     constexpr Side sideOf(Color color) const { return colorToMove_.is(color) ? My : Op; }
     constexpr Color colorToMove(Ply ply = 0_ply) const { return colorToMove_.ply(ply); }
     constexpr auto fullMoveNumber(Ply ply = 0_ply) const { return fullMoveNumber_ + (+ply + +colorToMove_) / 2; }
+    constexpr const auto& repetitions() const { return repetitions_; }
 };
 
 struct UciLimits {
@@ -56,6 +62,8 @@ struct UciLimits {
 
 /// Handling input and output of UCI (Universal Chess Interface)
 class Uci {
+    friend class TestNode;
+
     UciPosition position_; // result of parsing 'position' command
     UciLimits go_; // state after parsing 'go' and `setoption` commands
     Thread mainSearchThread;
@@ -96,7 +104,6 @@ class Uci {
 
 public: // used by search:
     SearchLimits limits; // inited from UciLimits and UciPosition
-    Repetitions repetitions;
 
 //TODO: per search thread
     array<Node, Ply> searchStack;
@@ -130,7 +137,6 @@ private:
 
     void newGame();
     void newSearch(bool isGo = true);
-    void setPositionMoves();
     void setHash();
     void setDebugOn();
 
@@ -160,6 +166,7 @@ public:
 
     constexpr Color colorToMove(Ply ply = 0_ply) const { return position_.colorToMove(ply); }
     constexpr const auto& moves() const { return position_.moves(); }
+    constexpr const auto& repetitions() const { return position_.repetitions(); }
 
     void info_pv() const;
     void info_perft_depth(Ply, node_count_t) const;

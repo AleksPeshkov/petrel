@@ -621,7 +621,7 @@ void UciPosition::readFen(istream& is) {
     generateMoves();
 }
 
-void UciPosition::setStartPos() {
+void UciPosition::readStartPos() {
     static std::istringstream startpos{"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"};
     readFen(startpos);
 
@@ -683,26 +683,53 @@ istream& UciPosition::readMove(istream& is, Square& from, Square& to) const {
     return is;
 }
 
-void UciPosition::playMoves(istream& is, Repetitions& repetitions) {
+void UciPosition::readMoves(istream& is) {
+    repetitions_ = {};
+    repetitions_.push(colorToMove_, z());
+
     while (is >> std::ws && !is.eof()) {
         auto before = is.tellg();
-
         Square from; Square to;
 
         if (!readMove(is, from, to) || !isPossibleMove(from, to)) {
             io::fail_pos(is, before);
-            return;
+            break;
         }
 
         Position::makeMove(from, to);
         generateMoves();
         colorToMove_ = ~colorToMove_;
 
-        if (rule50() == 0_ply) { repetitions = {}; }
-        repetitions.push(colorToMove_, z());
+        if (rule50() == 0_ply) { repetitions_ = {}; }
+        repetitions_.push(colorToMove_, z());
 
         if (colorToMove_.is(White)) { ++fullMoveNumber_; }
     }
+
+    repetitions_.normalize(colorToMove_);
+}
+
+void UciPosition::setStartPos() {
+    readStartPos();
+    repetitions_ = {};
+    repetitions_.push(colorToMove_, z());
+    repetitions_.normalize(colorToMove_);
+}
+
+void UciPosition::setPosition(istream& is) {
+    if (io::consume(is, "fen")) {
+        readFen(is);
+    } else if (io::consume(is, "startpos")) {
+        readStartPos();
+    }
+    io::consume(is, "moves"); // optional
+    readMoves(is);
+}
+
+void UciPosition::setBench(istream& is) {
+    readFen(is);
+    io::consume(is, "moves"); // optional
+    readMoves(is);
 }
 
 Move UciPosition::randomMove() const {
@@ -879,22 +906,9 @@ void Uci::newGame() {
 
 void Uci::ucinewgame() {
     stop();
-
     newGame();
     position_.setStartPos();
-    setPositionMoves();
-}
-
-void Uci::setPositionMoves() {
-    repetitions = {};
-    repetitions.push(colorToMove(), position_.z());
-
-    if (consume("moves")) {
-        position_.playMoves(inputLine, repetitions);
-    }
-
-    repetitions.normalize(colorToMove());
-    pv.newSearch({});
+    searchStack[0_ply].setPosition(position_);
 }
 
 void Uci::fen(ostream& os, const Position& pos, Ply ply) const {
@@ -915,22 +929,8 @@ void Uci::position() {
     debugPosition = inputLine.str();
 #endif
 
-    if (consume("fen")) {
-        position_.readFen(inputLine);
-    } else if (consume("startpos")) {
-        position_.setStartPos();
-    }
-    setPositionMoves();
-
-    auto z = position_.z();
-    auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(z), z);
-    if (!ttHit) { return; }
-
-    auto ttMove = ttEntry.ttMove(z);
-    if (ttMove.isNone()) { return; }
-    if (!position_.isPossibleMove(ttMove.from(), ttMove.to())) { return; }
-
-    pv.newSearch(position_.toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score(0_ply) : Score{});
+    position_.setPosition(inputLine);
+    searchStack[0_ply].setPosition(position_);
 }
 
 void Uci::newSearch(bool isGo) {
@@ -945,8 +945,6 @@ void Uci::newSearch(bool isGo) {
 
     lastInfoTime_ = lastNpsTime_ = limits.newSearch();
     lastInfoNodes_ = lastNpsNodes_ = 0;
-    rootBestMoves = {};
-    pv.newSearch(pv.getMove(0_ply), pv.score()); // truncate previous PV to 1 ply
 }
 
 void Uci::go() {
@@ -965,7 +963,7 @@ void Uci::go() {
         if (position_.movesTotal() == 1 && !isInfinite()) { break; } //TODO: add ponder TT move
 
         bool started = mainSearchThread.start([this] {
-            searchStack[0_ply].searchRoot(position_);
+            searchStack[0_ply].searchRoot();
             info_bestmove();
         });
 
@@ -1507,8 +1505,7 @@ void Uci::bench(std::string_view goLimits) {
         inputLine.str({fen.data(), fen.size()});
 
         newGame();
-        position_.readFen(inputLine);
-        setPositionMoves();
+        position_.setBench(inputLine);
 
         if (leftUnparsedInput()) {
             error("failed parsing bench position fen ", fen);
@@ -1525,7 +1522,8 @@ void Uci::bench(std::string_view goLimits) {
         newSearch();
         if (limits.setLimits(go_, position_)) {
             auto searchStart = lastInfoTime_;
-            searchStack[0_ply].searchRoot(position_);
+            searchStack[0_ply].setPosition(position_);
+            searchStack[0_ply].searchRoot();
 
             benchTime += ::elapsedSince(searchStart);
             benchNodes += limits.getNodes();

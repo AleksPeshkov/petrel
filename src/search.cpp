@@ -781,13 +781,31 @@ bool Node::isRepetition() const {
 
     // game history repetitions
     return rule50() >= ply && (isPv()
-        ? the_uci.repetitions.has3(colorToMove(), z)
-        : the_uci.repetitions.has2(colorToMove(), z)
+        ? the_uci.repetitions().has3(colorToMove(), z)
+        : the_uci.repetitions().has2(colorToMove(), z)
     );
 }
 
-ReturnStatus Node::searchRoot(const PositionMoves& pos) {
+void Node::setPosition(const PositionMoves& pos) {
+    assert(isRoot());
     static_cast<PositionMoves&>(*this) = pos;
+    the_uci.rootBestMoves = {};
+
+    auto& pv = the_uci.pv;
+    pv.newSearch({});
+
+    auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(z()), z());
+    if (!ttHit) { return; }
+
+    auto ttMove = ttEntry.ttMove(z());
+    if (ttMove.isNone()) { return; }
+    if (!isPossibleMove(ttMove.from(), ttMove.to())) [[unlikely]] { return; }
+
+    pv.newSearch(toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score(0_ply) : Score{});
+}
+
+ReturnStatus Node::searchRoot() {
+    assert(isRoot());
     killers = {};
 
     for (depth = 1_ply; depth.isOk(); ++depth) {
