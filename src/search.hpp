@@ -82,7 +82,9 @@ protected:
 public:
     constexpr Node() = default;
     constexpr explicit Node (Ply _ply) : ply{_ply} {}
-    void searchRoot(const PositionMoves&);
+    void setPosition(const PositionMoves&);
+    void searchRoot();
+    using PositionMoves::setMoves;
 };
 
 #endif
