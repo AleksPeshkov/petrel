@@ -11,6 +11,7 @@
 #include "Thread.hpp"
 
 class UciPosition : public PositionMoves {
+    Repetitions repetitions_;
     Color colorToMove_{White}; //root position side to move color
     int fullMoveNumber_{1}; // number of played full moves from the beginning of the game
     MovesNumber movesTotal_; // number of possible moves from this position
@@ -18,14 +19,19 @@ class UciPosition : public PositionMoves {
     istream& readBoard(istream&);
     istream& readCastling(istream&);
     istream& readEnPassant(istream&);
+    void readFen(istream&);
+    void readStartPos();
+
     std::optional<std::pair<Square, Square>> readMove(istream&) const;
+    void readMoves(istream&);
 public:
     UciPosition () { setStartPos(); }
     void setStartPos();
-    void readFen(istream&);
-    void playMoves(istream&, Repetitions&);
+    void setPosition(istream&);
+    void setBench(istream&);
 
     Move firstRootMove() const;
+    constexpr const auto& repetitions() const { return repetitions_; }
     constexpr Side sideOf(Color color) const { return colorToMove_.is(color) ? My : Op; }
     constexpr Color colorToMove(Ply ply = {}) const { return colorToMove_.ply(ply); }
     constexpr auto fullMoveNumber(Ply ply = {}) const { return fullMoveNumber_ + (+ply + +colorToMove_) / 2; }
@@ -34,6 +40,8 @@ public:
 
 /// Handling input and output of UCI (Universal Chess Interface)
 class Uci {
+    friend class TestNode;
+
     UciPosition position_; // result of parsing 'position' command
     UciLimits go_; // state after parsing 'go' and `setoption` commands
     Thread mainSearchThread;
@@ -74,7 +82,6 @@ class Uci {
 
 public: // used by search:
     SearchLimits limits; // inited from UciLimits and UciPosition
-    Repetitions repetitions;
 
 //TODO: per search thread
     array<Node, Ply> searchStack;
@@ -104,7 +111,6 @@ private:
 
     void newGame();
     void newSearch(bool isGo = true);
-    void setPositionMoves();
     void setHash();
     void setDebugOn();
 
@@ -134,13 +140,15 @@ public:
 
     constexpr Color colorToMove(Ply ply = {}) const { return position_.colorToMove(ply); }
     constexpr const auto& rootMoves() const { return position_.moves(); }
+    constexpr const auto& repetitions() const { return position_.repetitions(); }
 
     void info_pv() const;
     void info_perft_depth(Ply, node_count_t) const;
     void info_perft_currmove(int moveCount, Move currentMove, node_count_t) const;
 
+//Node::assert_fail()
     void move(ostream&, Move, Ply = {}) const;
-    void fen(ostream&, const Position&, Ply = {}) const;
+    void fen(ostream&, Ply = {}) const;
     ostream& info_pv(ostream&) const;
 };
 extern Uci the_uci;
