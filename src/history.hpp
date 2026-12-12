@@ -246,6 +246,13 @@ public:
         return move;
     }
 
+    void appendRoot(Move move) {
+        assert (freePly_ == 1_ply);
+        assert (pv_[{0}].isAny());
+        assert (pvIndex_[1_ply] >= PvIndex{1});
+        pv_[pvIndex_[1_ply]++] = move;
+    }
+
     constexpr auto isFollowing() const { return followMe_; }
     constexpr void stopFollowing() { followMe_ = false; }
     void newIteration() { followMe_ = score_.isAny(); }

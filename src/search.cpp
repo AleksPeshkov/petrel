@@ -614,7 +614,7 @@ ReturnStatus Node::quiescence() {
     assert (child().alpha == -beta);
     assert (child().beta == -alpha);
 
-    if (bestMove.isAny() && bestMove.canBeKiller() == CanBeKiller::No) {
+    if (bestMove.isAny() && (the_uci.pv.isFollowing() || bestMove.canBeKiller() == CanBeKiller::No)) {
         RETURN_CUTOFF (searchMove(bestMove));
     }
     assert (!the_uci.pv.isFollowing());
@@ -840,22 +840,65 @@ void Node::setPosition(const PositionMoves& pos) {
     auto& pv = the_uci.pv;
     pv.newSearch({});
 
-    auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(z()), z());
-    if (!ttHit) { return; }
+    for (Node* node = this; ; node = &node->child()) {
+        node->pvPly = node->ply; // mark as PV node so isRepetition() uses 3-fold game history
 
-    auto ttMove = ttEntry.ttMove();
-    if (ttMove.isNone()) { return; }
-    if (!isPossibleMove(ttMove.from(), ttMove.to())) [[unlikely]] { return; }
-    if (!ttEntry.isOk(inCheck())) [[unlikely]] { return; }
+        if (!node->isRoot() && node->isRepetition()) {
+            break;
+        }
 
-    pv.newSearch(toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score(0_ply) : Score{});
+        auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(node->z()), node->z());
+        if (!ttHit) { break; }
+
+        auto ttMove = ttEntry.ttMove();
+        if (ttMove.isNone()) { break; }
+        if (!node->isPossibleMove(ttMove.from(), ttMove.to())) [[unlikely]] { break; }
+        if (!ttEntry.isOk(node->inCheck())) [[unlikely]] { break; }
+
+        if (node->isRoot()) {
+            if (!ttEntry.bound().is(ExactBound)) {
+                pv.newSearch(node->toMove(ttMove), {});
+                break;
+            }
+            pv.newSearch(node->toMove(ttMove), ttEntry.score(0_ply));
+            pv.set(ttEntry.draft());
+        } else {
+            if (!ttEntry.bound().is(ExactBound) || node->ply == Ply::last() || !pv.score().isOk(node->ply)) {
+                break;
+            }
+            pv.appendRoot(node->toMove(ttMove));
+
+            Ply draft = ttEntry.draft();
+            if (draft > 0_ply) {
+                if (node->inCheck()) {
+                    draft -= 1_ply;
+                    if (node->movesTotal() == 1 && draft <= 3_ply) {
+                        draft -= 1_ply;
+                    }
+                }
+
+                Ply effectiveDraft = draft + node->ply;
+                if (pv.depth() > effectiveDraft) {
+                    pv.set(effectiveDraft);
+                }
+            }
+        }
+
+        node->child().childMove(ttMove.from(), ttMove.to());
+        if (node->child().rule50().isDraw()) {
+            break;
+        }
+        node->child().generateMoves();
+    }
+    pv.set(std::min(pv.depth(), pv.size()));
 }
 
 ReturnStatus Node::searchRoot() {
     assert(isRoot());
     killers = {};
 
-    for (depth = 1_ply; depth.isOk(); ++depth) {
+    this->depth = std::max(1_ply, the_uci.pv.depth());
+    for (; depth <= the_uci.limits.maxDepth(); ++depth) {
         p_ttEntry = the_tt.prefetch<TtEntry>(z());
         alpha = Score{MateLoss};
         beta = Score{MateWin};
@@ -865,7 +908,7 @@ ReturnStatus Node::searchRoot() {
         the_uci.pv.set(depth); // iteration fully completed
 
         RETURN_IF_STOP (the_uci.limits.iterationDeadlineReached());
-        if (depth >= the_uci.limits.maxDepth()) { return ReturnStatus::Continue; }
+        if (the_uci.limits.maxDepth() <= depth) { return ReturnStatus::Continue; }
 
         the_uci.info_pv();
         setMoves(the_uci.moves()); // refresh moves for next iteration

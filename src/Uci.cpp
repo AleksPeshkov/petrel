@@ -960,7 +960,8 @@ void Uci::go() {
 
         if (!limits.setLimits(go_, position_)) { break; } // no time left to search
         if (position_.movesTotal() == 0) { break; } // nothing to search
-        if (position_.movesTotal() == 1 && !isInfinite()) { break; } //TODO: add ponder TT move
+        if (pv.depth() > limits.maxDepth()) { break; }
+        if (position_.movesTotal() == 1 && !isInfinite()) { break; }
 
         bool started = mainSearchThread.start([this] {
             searchStack[0_ply].searchRoot();
@@ -985,7 +986,7 @@ void Uci::info_bestmove() {
     Output ob;
     auto delayedOutput = isInfinite();
 
-    if (limits.getNodes() > 0) {
+    if (limits.getNodes() > 0 || pv.depth() > 0_ply) {
         ob << "info depth " << pv.depth(); info_nps(ob); info_pv(ob);
         if (delayedOutput) { ob.flush(); } else { ob << '\n'; }
     }
