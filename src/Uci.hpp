@@ -57,7 +57,7 @@ class Uci {
     UciLimits go_; // state after parsing 'go' and `setoption` commands
     Thread mainSearchThread;
 
-    std::istringstream inputLine; // stream buffer for parsing current input line
+    io::ispanstream inputLine; // stream buffer for parsing current input line
 
     mutable std::mutex outMutex; // for both out_ and logFile
     ostream& out_; // UCI output stream
@@ -107,9 +107,6 @@ private:
 
     // try to consume the given token from the inputLine
     bool consume(io::czstring token) { return io::consume(inputLine, token); }
-
-    // discovered parsing or other error
-    bool leftUnparsedInput() { return !(inputLine >> std::ws).eof(); }
 
 // UCI commands handlers:
 

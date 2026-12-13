@@ -176,23 +176,6 @@ struct Mega {
     }
 };
 
-// trim trailing whitespace
-void rtrim(std::string& str) {
-    // Define the set of whitespace characters to remove (space, newline, carriage return, tab, etc.)
-    const std::string whitespace = " \n\r\t\f\v";
-
-    // Find the position of the last non-whitespace character
-    size_t last_non_space = str.find_last_not_of(whitespace);
-
-    // If a non-whitespace character is found, erase everything after it
-    if (std::string::npos != last_non_space) {
-        str.erase(last_non_space + 1);
-    } else {
-        // If the string contains only whitespace (or is empty), clear the string
-        str.clear();
-    }
-}
-
 istream& operator >> (istream& is, Square& sq) {
     auto before = is.tellg();
 
@@ -634,12 +617,9 @@ void UciPosition::readFen(istream& is) {
 }
 
 void UciPosition::setStartPos() {
-    static std::istringstream startpos{"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"};
-    readFen(startpos);
-
-    // rewind for next use:
-    startpos.clear();
-    startpos.seekg(0);
+    static constexpr std::string_view startpos{"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"};
+    io::ispanstream is{startpos};
+    readFen(is);
 }
 
 istream& UciPosition::readMove(istream& is, Square& from, Square& to) const {
@@ -861,14 +841,12 @@ bool SearchLimits::setLimits(const UciLimits& go, const UciPosition& position) {
 }
 
 Uci::Uci(ostream& os) :
-    inputLine{std::string(1024, '\0')}, // preallocate 1024 bytes (~100 full moves)
     out_{os},
     bestmove_(sizeof("bestmove a7a8q ponder h2h1q"), '\0'),
     logStartTime{::timeNow()},
     pid_{System::getPid()}
 {
     for (auto ply : range<Ply>()) { std::construct_at(&searchStack[ply], ply); }
-    inputLine.clear();
     bestmove_.clear();
     ucinewgame();
 }
@@ -902,7 +880,7 @@ void Uci::setPositionMoves() {
 }
 
 void Uci::position() {
-    if (!leftUnparsedInput()) {
+    if (!inputLine.hasUnparsed()) {
         Output ob;
         ob << "info" << Score{ position_.evaluate() };
         ob << " fen "; fen(ob, position_);
@@ -912,7 +890,7 @@ void Uci::position() {
     stop();
 
 #ifndef NDEBUG
-    debugPosition = inputLine.str();
+    debugPosition = std::string{inputLine.span()};
 #endif
 
     if (consume("fen")) {
@@ -953,7 +931,7 @@ void Uci::go() {
     newSearch();
 
 #ifndef NDEBUG
-    debugGo = inputLine.str();
+    debugGo = std::string{inputLine.span()};
 #endif
 
     do {
@@ -1223,8 +1201,7 @@ void Uci::processInput(istream& is) {
     while (std::getline(is, currentLine)) {
         if (debugOn_) { log('>', currentLine); }
 
-        inputLine.clear(); //clear previous errors
-        inputLine.str(currentLine);
+        inputLine.span(currentLine);
         inputLine >> std::ws;
 
         if      (consume("go"))        { go(); }
@@ -1243,10 +1220,9 @@ void Uci::processInput(istream& is) {
         else if (consume("quit"))      { break; }
         else if (consume("exit"))      { break; }
 
-        if (leftUnparsedInput()) {
-            inputLine.clear();
-            auto errorPos{static_cast<size_t>(std::max<std::streamoff>(0, inputLine.tellg()))};
-            error("unparsed input->", currentLine.substr(errorPos));
+        auto unparsed = inputLine.unparsed();
+        if (!unparsed.empty()) {
+            error("unparsed input->", unparsed);
         }
     }
 }
@@ -1309,10 +1285,8 @@ void Uci::setoption() {
     if (consume("Debug Log File")) {
         consume("value");
 
-        inputLine >> std::ws;
-        std::string newFileName;
-        std::getline(inputLine, newFileName);
-        ::rtrim(newFileName);
+        auto newFileName = io::ltrim(inputLine.unparsed());
+        inputLine.span({});
 
         if (newFileName.empty() || newFileName == "<empty>") {
             if (logFile.is_open()) {
@@ -1325,17 +1299,18 @@ void Uci::setoption() {
 
         if (newFileName != logFileName) {
             if (logFile.is_open()) {
-                info("Debug Log File set \"" + newFileName + "\"");
+                OStream os; os << "Debug Log File set \"" << newFileName << '"';
+                info(os.take());
                 logFile.close();
-                logFileName.clear();
             }
 
-            logFile.open(newFileName, std::ios::app);
+            logFileName = newFileName;
+            logFile.open(logFileName, std::ios::app);
             if (!logFile.is_open()) {
-                error("failed opening Debug Log File: ", newFileName);
+                error("failed opening Debug Log File: ", logFileName);
+                logFileName.clear();
                 return;
             }
-            logFileName = std::move(newFileName);
             logStartTime = ::timeNow();
         }
 
@@ -1355,7 +1330,7 @@ void Uci::setoption() {
 }
 
 void Uci::setDebugOn() {
-    if (!leftUnparsedInput()) {
+    if (!inputLine.hasUnparsed()) {
         Output ob;
         ob << "info string debug is " << (debugOn_ ? "on" : "off");
         return;
@@ -1440,12 +1415,9 @@ void Uci::info_perft_currmove(int moveCount, Move currentMove, node_count_t perf
 }
 
 void Uci::bench() {
-    std::string goLimits;
-
-    inputLine >> std::ws;
-    std::getline(inputLine, goLimits);
-
+    auto goLimits = inputLine.unparsed();
     bench(goLimits);
+    inputLine.span({}); // resets buffer to empty AND calls clear()
 }
 
 void Uci::bench(std::string_view goLimits) {
@@ -1457,7 +1429,7 @@ void Uci::bench(std::string_view goLimits) {
 #endif
     }
 
-    std::istringstream goStream{std::string{goLimits}};
+    io::ispanstream goStream{goLimits};
     go_.readGo(goStream);
 
     static constexpr std::string_view positions[][2] = {
@@ -1483,14 +1455,13 @@ void Uci::bench(std::string_view goLimits) {
 
     for (auto pos : positions) {
         auto fen{pos[0]};
-        inputLine.clear();
-        inputLine.str({fen.data(), fen.size()});
+        io::ispanstream fenStream{fen};
 
         newGame();
-        position_.readFen(inputLine);
+        position_.readFen(fenStream);
         setPositionMoves();
 
-        if (leftUnparsedInput()) {
+        if (fenStream.hasUnparsed()) {
             error("failed parsing bench position fen ", fen);
             continue;
         }
