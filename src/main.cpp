@@ -1,4 +1,4 @@
-#include "common.hpp"
+#include <csignal>
 #include "io.hpp"
 #include "Bb.hpp"
 #include "Hyperbola.hpp"
@@ -91,7 +91,10 @@ ostream& io::app_version(ostream& os) {
     return os;
 }
 
+namespace { void on_sigint(int) { std::exit(0); } }
+
 int main(int argc, const char* argv[]) {
+    std::signal(SIGINT, on_sigint);
     std::string initFileName;
     bool runBench = false;
     std::string benchLimits;
