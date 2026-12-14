@@ -8,7 +8,7 @@ use bullet_lib::{
 
 fn main() {
     const CPU_THREADS: usize = 16;
-    const LOSS_POW: f32 = 2.3;
+    const LOSS_POW: f32 = 2.0;
 
     const ACC_NEURONS: usize = 1024;
     const UNIT_SIZE: usize = 2;
@@ -16,7 +16,7 @@ fn main() {
     const VECTOR_LANES: usize = 16;
 
     const QW0: f32 = 1024.0; // seems safe and large enough for 16-bit accumulator
-    const WDL: f32 = 400.0;  // implicit output conversion 1.0 = 400 centipawns
+    const WDL: f32 = 350.0;  // implicit output conversion 1.0 = 400 centipawns
     const QW1: f32 = 64.0 * WDL; // 2^6 * WDL = 25600
 
     let mut trainer = ValueTrainerBuilder::default().use_threads(CPU_THREADS/2)
@@ -126,6 +126,6 @@ fn main() {
             l1w.matmul(qm.concat(qo))
         });
 
-    trainer.load_from_checkpoint("checkpoints/e240-120/");
+    trainer.load_from_checkpoint("checkpoints/g240-240/");
     trainer.save_to_checkpoint("quantised/");
 }

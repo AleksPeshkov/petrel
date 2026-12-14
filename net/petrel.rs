@@ -13,7 +13,7 @@ use bullet_lib::{
 
 fn main() {
     const CPU_THREADS: usize = 16;
-    const LOSS_POW: f32 = 2.3;
+    const LOSS_POW: f32 = 2.0;
 
     const ACC_NEURONS: usize = 1024;
     const UNIT_SIZE: usize = 2;
@@ -248,7 +248,7 @@ fn main() {
     );
 
     let cos_schedule = TrainingSchedule {
-        net_id: "e240".to_string(),
+        net_id: "g240".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps{ batch_size, batches_per_superbatch, start_superbatch: cos_start_sb, end_superbatch: exp_start_sb - 1 },
         wdl_scheduler: wdl::ConstantWDL{ value: 0.0 },
@@ -258,13 +258,14 @@ fn main() {
     trainer.run(&cos_schedule, &settings, &data_loader);
 
     let exp_schedule = TrainingSchedule {
-        net_id: "e240".to_string(),
+        net_id: "g240".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps{ batch_size, batches_per_superbatch, start_superbatch: exp_start_sb, end_superbatch: exp_final_sb - 1 },
         wdl_scheduler: wdl::RangedLinearDecayWDL{ initial_wdl: 0.0, final_wdl: 0.10, start_superbatch: exp_start_sb, end_superbatch: exp_final_sb - 1 },
         lr_scheduler: exp_lr_schedule,
         save_rate: 10,
     };
+    //trainer.load_from_checkpoint("checkpoints/g240-70/");
     trainer.run(&exp_schedule, &settings, &data_loader);
 
 /*
