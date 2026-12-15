@@ -974,7 +974,7 @@ void Uci::setoption() {
 
         TimeInterval moveOverhead{0};
         inputLine >> moveOverhead;
-        go_.moveOverhead = std::max(go_.moveOverhead, UciLimits::MoveOverheadDefault);
+        go_.moveOverhead = std::max(moveOverhead, UciLimits::MoveOverheadDefault);
 
         if (!inputLine) { io::fail_rewind(inputLine); }
         return;
