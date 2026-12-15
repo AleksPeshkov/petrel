@@ -15,26 +15,28 @@ class UciPosition : public PositionMoves {
     Repetitions repetitions_;
     Color colorToMove_{White}; //root position side to move color
     int fullMoveNumber_{1}; // number of played full moves from the beginning of the game
+    bool isNewGame_{false}; // for time management
 
     istream& readBoard(istream&);
     istream& readCastling(istream&);
     istream& readEnPassant(istream&);
-    void readFen(istream&);
-    void readStartPos();
+    void setFen(istream&);
 
     istream& readMove(istream&, Square&, Square&) const;
-    void readMoves(istream&);
+    void setMoves(istream&);
 public:
     UciPosition () { setStartPos(); }
     void setStartPos();
     void setPosition(istream&);
     void setBench(istream&);
+    void setIncremental(istream&);
 
     Move firstRootMove() const;
     constexpr const auto& repetitions() const { return repetitions_; }
     constexpr Side sideOf(Color color) const { return colorToMove_.is(color) ? My : Op; }
     constexpr Color colorToMove(Ply ply = {}) const { return colorToMove_.ply(ply); }
     constexpr auto fullMoveNumber(Ply ply = {}) const { return fullMoveNumber_ + (+ply + +colorToMove_) / 2; }
+    constexpr bool isNewGame() const { return isNewGame_; }
 };
 
 struct UciLimits {
@@ -52,7 +54,6 @@ struct UciLimits {
     bool ponder{false}; // go ponder
     bool infinite{false}; // go infinite
     bool canPonder{false}; // option Ponder
-    bool isNewGame{false}; // set by Uci::newGame(), reset by Uci::go()
 
     void readGo(istream&);
 };
@@ -66,6 +67,7 @@ class Uci {
     Thread mainSearchThread;
 
     io::ispanstream inputLine; // stream buffer for parsing current input line
+    std::string lastPosition; // last 'position' string (without trailing 'position' token)
 
     mutable std::mutex outMutex; // for both out_ and logFile
     ostream& out_; // UCI output stream
