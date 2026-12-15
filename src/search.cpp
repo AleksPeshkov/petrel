@@ -833,7 +833,7 @@ void Node::setPosition(const PositionMoves& pos) {
     the_uci.rootBestMoves = {};
 
     auto& pv = the_uci.pv;
-    pv.newSearch({});
+    pv.newGame();
 
     auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(z()), z());
     if (!ttHit) { return; }
@@ -842,7 +842,7 @@ void Node::setPosition(const PositionMoves& pos) {
     if (ttMove.isNone()) { return; }
     if (!isPossibleMove(ttMove.from(), ttMove.to())) [[unlikely]] { return; }
 
-    pv.newSearch(toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score() : Score{});
+    pv.newGame(toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score() : Score{});
 }
 
 void Node::searchRoot() {
