@@ -15,20 +15,21 @@ class UciPosition : public PositionMoves {
     Color colorToMove_{White}; //root position side to move color
     int fullMoveNumber_{1}; // number of played full moves from the beginning of the game
     MovesNumber movesTotal_; // number of possible moves from this position
+    bool isNewGame_{false}; // for time management
 
     istream& readBoard(istream&);
     istream& readCastling(istream&);
     istream& readEnPassant(istream&);
-    void readFen(istream&);
-    void readStartPos();
+    void setFen(istream&);
 
     std::optional<std::pair<Square, Square>> readMove(istream&) const;
-    void readMoves(istream&);
+    void setMoves(istream&);
 public:
     UciPosition () { setStartPos(); }
     void setStartPos();
     void setPosition(istream&);
     void setBench(istream&);
+    void setIncremental(istream&);
 
     Move firstRootMove() const;
     constexpr const auto& repetitions() const { return repetitions_; }
@@ -36,6 +37,7 @@ public:
     constexpr Color colorToMove(Ply ply = {}) const { return colorToMove_.ply(ply); }
     constexpr auto fullMoveNumber(Ply ply = {}) const { return fullMoveNumber_ + (+ply + +colorToMove_) / 2; }
     constexpr auto movesTotal() const { return movesTotal_; }
+    constexpr bool isNewGame() const { return isNewGame_; }
 };
 
 /// Handling input and output of UCI (Universal Chess Interface)
@@ -47,6 +49,7 @@ class Uci {
     Thread mainSearchThread;
 
     io::ispanstream inputLine; // stream buffer for parsing current input line
+    std::string lastPosition; // last 'position' string (without trailing 'position' token)
 
     mutable std::mutex outMutex; // for both out_ and logFile
     ostream& out_; // UCI output stream

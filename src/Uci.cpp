@@ -691,7 +691,7 @@ istream& UciPosition::readEnPassant(istream& is) {
     return is;
 }
 
-void UciPosition::readFen(istream& is) {
+void UciPosition::setFen(istream& is) {
     readBoard(is);
     readCastling(is);
     readEnPassant(is);
@@ -710,12 +710,14 @@ void UciPosition::readFen(istream& is) {
     movesTotal_ = movesLeft();
     repetitions_ = {};
     repetitions_.push(colorToMove_, z());
+    repetitions_.normalize(colorToMove_);
+    isNewGame_ = true;
 }
 
-void UciPosition::readStartPos() {
+void UciPosition::setStartPos() {
     static constexpr std::string_view startpos{"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"};
     io::ispanstream is{startpos};
-    readFen(is);
+    setFen(is);
 }
 
 std::optional<std::pair<Square, Square>> UciPosition::readMove(istream& is) const {
@@ -768,7 +770,7 @@ std::optional<std::pair<Square, Square>> UciPosition::readMove(istream& is) cons
     return std::pair{from, to};
 }
 
-void UciPosition::readMoves(istream& is) {
+void UciPosition::setMoves(istream& is) {
     io::consume(is, "moves"); // optional
 
     while (is >> std::ws && !is.eof()) {
@@ -793,23 +795,20 @@ void UciPosition::readMoves(istream& is) {
     repetitions_.normalize(colorToMove_);
 }
 
-void UciPosition::setStartPos() {
-    readStartPos();
-    repetitions_.normalize(colorToMove_);
+void UciPosition::setIncremental(istream& is) {
+    setMoves(is);
+    isNewGame_ = false;
 }
 
 void UciPosition::setPosition(istream& is) {
-    if (io::consume(is, "fen")) {
-        readFen(is);
-    } else if (io::consume(is, "startpos")) {
-        readStartPos();
-    }
-    readMoves(is);
+    if (io::consume(is, "fen")) { setFen(is); }
+    else if (io::consume(is, "startpos")) { setStartPos(); }
+    setMoves(is);
 }
 
 void UciPosition::setBench(istream& is) {
-    readFen(is);
-    readMoves(is);
+    setFen(is);
+    setMoves(is);
 }
 
 // fast exit: return the first legal move found
@@ -940,7 +939,7 @@ bool SearchLimits::setLimits(const UciLimits& go, const UciPosition& position) {
         }
 
         // allocate 1.6x more time for the first out of book move in the game (fill up TT and history data)
-        if (go.isNewGame) { optTime *= 13; optTime /= 8; }
+        if (position.isNewGame()) { optTime *= 13; optTime /= 8; }
 
         // MaxQuota and/or HardMove time strategy may spend up to 5.12 times over average (optimium) move quota
         optTime *= 41 * MaxQuota * HardMove; // time * 512
@@ -974,12 +973,13 @@ void Uci::newGame() {
     the_ttMeta.newGame();
     contMoves = {};
     inCheckKillers = {};
-    go_.isNewGame = true;
+    pv.newGame();
 }
 
 void Uci::ucinewgame() {
     stop();
     newGame();
+    lastPosition = "startpos";
     position_.setStartPos();
     searchStack[{}].setPosition(position_);
 }
@@ -998,7 +998,24 @@ void Uci::position() {
     debugPosition = std::string{inputLine.span()};
 #endif
 
-    position_.setPosition(inputLine);
+    std::string_view current = inputLine.unparsed();
+
+    // trim trailing whitespace
+    current.remove_suffix(current.size() - (current.find_last_not_of(" \n\r\t\f\v") + 1));
+
+    if (!lastPosition.empty() && current.size() >= lastPosition.size() && current.starts_with(lastPosition)
+        && (current.size() == lastPosition.size() || std::isspace(current[lastPosition.size()]))
+    ) {
+        // current position string starts with lastPosition followed by whitespace (not mid-FEN or mid-move)
+        io::ispanstream inputMoves{ current.substr(lastPosition.size()) };
+        position_.setIncremental(inputMoves);
+        inputLine.span(inputMoves.unparsed());
+    } else {
+        position_.setPosition(inputLine);
+        pv.newGame();
+    }
+
+    lastPosition = current;
     searchStack[{}].setPosition(position_);
 }
 
@@ -1041,7 +1058,6 @@ void Uci::go() {
             break;
         }
 
-        go_.isNewGame = false;
         std::this_thread::yield();
         return; // normal exit
     } while (false);

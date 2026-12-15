@@ -34,7 +34,6 @@ struct UciLimits {
     bool ponder{false}; // go ponder
     bool infinite{false}; // go infinite
     bool canPonder{false}; // option Ponder
-    bool isNewGame{false}; // set by Uci::newGame(), reset by Uci::go()
 
     void readGo(istream&); // defined in Uci.cpp
 };

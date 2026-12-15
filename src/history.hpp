@@ -143,7 +143,7 @@ class CACHE_ALIGN PrincipalVariation {
     array<Move, PvIndex> pv_; // allocated [0 .. pvIndex_[horizonPly_])
 
 public:
-    PrincipalVariation () { newSearch({}); }
+    PrincipalVariation () { newGame(); }
 
     constexpr void assertOk() const {
         assert (size() >= 1_ply);
@@ -171,7 +171,7 @@ public:
     }
 
     // init with one-move PV or Move{} for clever optimization
-    constexpr void newSearch(Move rootMove, Score score = {}) {
+    constexpr void newGame(Move rootMove = {}, Score score = {}) {
         assert (rootMove || score.isNone());
 
         depth_ = {};
