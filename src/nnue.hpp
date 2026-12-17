@@ -152,16 +152,16 @@ public:
     template <Side::_t>
     void setup(const Position& pos, Square mirror);
 
-    constexpr void move(Square mirror, Side side, Piece piece, Square from, Square to) {
-        move({side, piece, from^mirror}, {side, piece, to^mirror});
+    constexpr void hop(Square mirror, Side side, Piece piece, Square from, Square to) {
+        hop({side, piece, from^mirror}, {side, piece, to^mirror});
+    }
+
+    constexpr void capture(Square mirror, Side side, Piece piece, Square from, Square to, NonKingPiece captured) {
+        capture({side, piece, from^mirror}, {side, piece, to^mirror}, {~side, captured, to^mirror});
     }
 
     constexpr void promote(Square mirror, Side side, Square from, Officer promoted, Square to) {
-        move({side, Pawn, from^mirror}, {side, promoted, to^mirror});
-    }
-
-    constexpr void move(Square mirror, Side side, Piece piece, Square from, Square to, NonKingPiece captured) {
-        capture({side, piece, from^mirror}, {side, piece, to^mirror}, {~side, captured, to^mirror});
+        hop({side, Pawn, from^mirror}, {side, promoted, to^mirror});
     }
 
     constexpr void promote(Square mirror, Side side, Square from, Officer promoted, Square to, NonKingPiece captured) {
@@ -183,15 +183,15 @@ public:
 private:
     array<_t, AccIndex> acc{}; // feature biases embedded into kings weights
 
-    constexpr void move(Fi from, Fi to) {
+    constexpr void hop(Fi from, Fi to) {
         for (auto n : range<AccIndex>()) {
             acc[n] = adds_i16(acc[n], nnue.w0[to][n] - nnue.w0[from][n]);
         }
     }
 
-    constexpr void capture(Fi from, Fi to, Fi cap) {
+    constexpr void capture(Fi from, Fi to, Fi captured) {
         for (auto n : range<AccIndex>()) {
-            acc[n] = adds_i16(acc[n], nnue.w0[to][n] - nnue.w0[from][n] - nnue.w0[cap][n]);
+            acc[n] = adds_i16(acc[n], nnue.w0[to][n] - nnue.w0[from][n] - nnue.w0[captured][n]);
         }
     }
 };
@@ -219,16 +219,16 @@ public:
         std::swap(mirror[My], mirror[Op]);
     }
 
-    constexpr void move(Piece piece, Square from, Square to) {
+    constexpr void hop(Piece piece, Square from, Square to) {
         assert (from != to);
-        side[Op].move(mirror[Op], My, piece, from, to);
-        side[My].move(~mirror[My], Op, piece, from, to);
+        side[Op].hop(mirror[Op], My, piece, from, to);
+        side[My].hop(~mirror[My], Op, piece, from, to);
     }
 
-    constexpr void move(Piece piece, Square from, Square to, NonKingPiece captured) {
+    constexpr void capture(Piece piece, Square from, Square to, NonKingPiece captured) {
         assert (from != to);
-        side[Op].move(mirror[Op], My, piece, from, to, captured);
-        side[My].move(~mirror[My], Op, piece, from, to, captured);
+        side[Op].capture(mirror[Op], My, piece, from, to, captured);
+        side[My].capture(~mirror[My], Op, piece, from, to, captured);
     }
 
     constexpr void promote(Square from, Officer promoted, Square to) {
@@ -249,9 +249,9 @@ public:
         side[My].ep(~mirror[My], Op, from, to, ep);
     }
 
-    // defined in Position.cpp
-    constexpr void moveKing(const Position&, Square from, Square to);
-    constexpr void moveKing(const Position&, Square from, Square to, NonKingPiece captured);
+    // defined in Position_impl.hpp
+    constexpr void kingHop(const Position&, Square from, Square to);
+    constexpr void kingCapture(const Position&, Square from, Square to, NonKingPiece captured);
     constexpr void castle(const Position&, Square kingFrom, Square kingTo, Square rookFrom, Square rookTo);
 
 private:
