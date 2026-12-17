@@ -172,6 +172,6 @@ void PositionMoves::generateMoves() {
 
 void PositionMoves::generateMoves() {
     generateMoves<My>();
-    movesTotal_ = moves().popcount();
+    movesTotal_ = moves_.popcount();
     movesMade_ = 0;
 }

@@ -69,7 +69,7 @@ public:
     void opCastling(Square sq)  { assert (sq.isOn(Rank1)); op(Z::Castling, sq); }
     void opEnPassant(Square sq) { assert (sq.isOn(Rank4)); op(Z::EnPassant, sq); }
 
-    void move(Piece piece, Square from, Square to) {
+    void hop(Piece piece, Square from, Square to) {
         assert (from != to);
         my(piece, from);
         my(piece, to);

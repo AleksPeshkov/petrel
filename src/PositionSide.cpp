@@ -96,17 +96,17 @@ void PositionSide::capture(Square from) {
     traits.clear(pi);
 }
 
-void PositionSide::move(Pi pi, Square from, Square to) {
+void PositionSide::hop(Pi pi, Square from, Square to) {
     assert (from != to);
     assertOk(pi, piece(pi), from);
 
     squares.set(pi, to);
-    bbSide_.move(from, to);
+    bbSide_.hop(from, to);
 }
 
 // simple non king, non pawn move
-void PositionSide::move(Pi pi, Officer officer, Square from, Square to) {
-    move(pi, from, to);
+void PositionSide::hop(Pi pi, Officer officer, Square from, Square to) {
+    hop(pi, from, to);
 
     if (officer.is(Knight)) {
         assert (traits.isNone(pi)); // nothing to clear or already cleared
@@ -120,10 +120,10 @@ void PositionSide::move(Pi pi, Officer officer, Square from, Square to) {
     assertOk(pi, officer, to);
 }
 
-void PositionSide::movePawn(Square from, Square to) {
+void PositionSide::pawnHop(Square from, Square to) {
     Pi pawn{pi(from)};
-    move(pawn, from, to);
-    bbPawns_.move(from, to);
+    hop(pawn, from, to);
+    bbPawns_.hop(from, to);
     bbPawnAttacks_ = bbPawns_.pForwardDiag();
 
     assert (traits.isNone(pawn));
@@ -141,7 +141,7 @@ Pi PositionSide::piPromoted(Square from, Officer officer, Square to) {
     assert (traits.isPromotable(pawn));
     assertOk(pawn, Pawn, from);
 
-    bbSide_.move(from, to);
+    bbSide_.hop(from, to);
     material_.promote(officer);
 
     // remove pawn

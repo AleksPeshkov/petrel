@@ -198,7 +198,7 @@ public:
     void set(Ply depth) { depth_ = depth; }
 
     const auto* moves() const { return &pv_[Index{0}]; }
-    auto getMove(Ply ply) const { return pv_[Index{+ply}]; }
+    auto move(Ply ply) const { return pv_[Index{+ply}]; }
     auto depth() const { return depth_; }
     auto score() const { return score_; }
 };

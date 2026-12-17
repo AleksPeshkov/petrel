@@ -149,9 +149,9 @@ public:
     static void swap(PositionSide&, PositionSide&);
 
     void setOpKing(Square);
-    void move(Pi, Square, Square);
-    void move(Pi, Officer, Square, Square);
-    void movePawn(Square, Square);
+    void hop(Pi, Square, Square);
+    void hop(Pi, Officer, Square, Square);
+    void pawnHop(Square, Square);
     void castle(Square kingFrom, Square kingTo, Pi piRook, Square rookFrom, Square rookTo);
     Pi piPromoted(Square, Officer, Square);
     void capture(Square);

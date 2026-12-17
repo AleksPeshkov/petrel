@@ -1292,7 +1292,7 @@ void Uci::go() {
     // error: search not started, report some bestmove without any search
     {
         Output ob;
-        ob << "bestmove"; move(ob, pv.getMove(0_ply));
+        ob << "bestmove"; move(ob, pv.move(0_ply));
     }
 
     std::string bestmove; // empty
@@ -1415,9 +1415,9 @@ void Uci::info_bestmove() {
         if (delayed) { ob.flush(); } else { ob << '\n'; }
     }
 
-    ob << "bestmove"; move(ob, pv.getMove(0_ply));
-    if (go_.canPonder && pv.getMove(1_ply).isAny()) {
-        ob << " ponder"; move(ob, pv.getMove(1_ply), 1_ply);
+    ob << "bestmove"; move(ob, pv.move(0_ply));
+    if (go_.canPonder && pv.move(1_ply).isAny()) {
+        ob << " ponder"; move(ob, pv.move(1_ply), 1_ply);
     }
 
     if (delayed) {

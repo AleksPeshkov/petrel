@@ -94,28 +94,28 @@ inline void Acc::setup(const Position& pos, Square mirror) {
     }
 }
 
-constexpr void DualAcc::moveKing(const Position& pos, Square from, Square to) {
+constexpr void DualAcc::kingHop(const Position& pos, Square from, Square to) {
     assert (from != to);
     if (+(from ^ to) & 4) {
         // king crossed the horizontal middle line
         mirror[Op] = mirror[Op].mirror();
         side[Op].setup<Op>(pos, mirror[Op]);
     } else {
-        side[Op].move(mirror[Op], My, King, from, to);
+        side[Op].hop(mirror[Op], My, King, from, to);
     }
-    side[My].move(~mirror[My], Op, King, from, to);
+    side[My].hop(~mirror[My], Op, King, from, to);
 }
 
-constexpr void DualAcc::moveKing(const Position& pos, Square from, Square to, NonKingPiece captured) {
+constexpr void DualAcc::kingCapture(const Position& pos, Square from, Square to, NonKingPiece captured) {
     assert (from != to);
     if (+(from ^ to) & 4) {
         // king crossed the horizontal middle line
         mirror[Op] = mirror[Op].mirror();
         side[Op].setup<Op>(pos, mirror[Op]);
     } else {
-        side[Op].move(mirror[Op], My, King, from, to, captured);
+        side[Op].capture(mirror[Op], My, King, from, to, captured);
     }
-    side[My].move(~mirror[My], Op, King, from, to, captured);
+    side[My].capture(~mirror[My], Op, King, from, to, captured);
 }
 
 constexpr void DualAcc::castle(const Position& pos, Square kingFrom, Square kingTo, Square rookFrom, Square rookTo) {
@@ -147,7 +147,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
 
             if constexpr (Flags & WithZobrist) {
                 zobrist_.opEnPassant(OP.sqEnPassant());
-                zobrist_.move(Pawn, from, to);
+                zobrist_.hop(Pawn, from, to);
                 zobrist_.opCapture(Pawn, ~ep);
                 flipPrefetch();
                 rule50_ = {}; zHash_ = {}; // ep capture resets rule50
@@ -155,7 +155,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
 
             OP.capture(~ep); //TRICK: also clears en passant victim
             MY.clearEnPassantKillers(); // can be two
-            MY.movePawn(from, to);
+            MY.pawnHop(from, to);
             updateSliderAttacks<My>(MY.affectedBy(from, to, ep), OP.affectedBy(~from, ~to, ~ep));
             if constexpr (Flags & WithEval) { accumulator.ep(from, to, ep); }
             return true; // end of en passant capture move
@@ -176,7 +176,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
 
         if (!from.isOn(Rank7)) {
             // simple pawn capture or noncapture, cannot be en passant capture
-            if constexpr (Flags & WithZobrist) { zobrist_.move(Pawn, from, to); }
+            if constexpr (Flags & WithZobrist) { zobrist_.hop(Pawn, from, to); }
 
             if (OP.has(~to)) {
                 NonKingPiece captured{*OP.pieceAt(~to)};
@@ -186,13 +186,13 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
                 }
 
                 OP.capture(~to);
-                MY.movePawn(from, to);
+                MY.pawnHop(from, to);
                 updateSliderAttacks<My>(MY.affectedBy(from), OP.affectedBy(~from));
-                if constexpr (Flags & WithEval) { accumulator.move(Pawn, from, to, captured); }
+                if constexpr (Flags & WithEval) { accumulator.capture(Pawn, from, to, captured); }
                 return true; // end of simple pawn capture move
             } else {
                 if (from.isOn(Rank2) && to.isOn(Rank4)) {
-                    MY.movePawn(from, to);
+                    MY.pawnHop(from, to);
                     updateSliderAttacks<My>(MY.affectedBy(from, to), OP.affectedBy(~from, ~to));
                     setLegalEnPassant<My>(to); //TRICK: updateSliderAttacks<My>() needed before
                     if constexpr (Flags & WithZobrist) {
@@ -203,10 +203,10 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
                     }
                 } else {
                     if constexpr (Flags & WithZobrist) { flipPrefetch(); }
-                    MY.movePawn(from, to);
+                    MY.pawnHop(from, to);
                     updateSliderAttacks<My>(MY.affectedBy(from, to), OP.affectedBy(~from, ~to));
                 }
-                if constexpr (Flags & WithEval) { accumulator.move(Pawn, from, to); }
+                if constexpr (Flags & WithEval) { accumulator.hop(Pawn, from, to); }
                 return true; // end of simple pawn push move
             }
         } else [[unlikely]] {
@@ -248,7 +248,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
                 zobrist_.castling(MY.sq(piRook));
                 zHash_ = {}; shouldResetZHash = true; // king move changed castling rights
             }
-            zobrist_.move(King, from, to);
+            zobrist_.hop(King, from, to);
         }
 
         if (OP.has(~to)) {
@@ -262,10 +262,10 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
 
             OP.capture(~to);
             OP.setOpKing(~to);
-            MY.move(PiKing, from, to);
+            MY.hop(PiKing, from, to);
             MY.updateMovedKing(to);
             updateSliderAttacks<My>(MY.affectedBy(from)); // king cannot affect enemy attacks
-            if constexpr (Flags & WithEval) { accumulator.moveKing(*this, from, to, captured); }
+            if constexpr (Flags & WithEval) { accumulator.kingCapture(*this, from, to, captured); }
             return true; // end of king capture move
         } else {
             if constexpr (Flags & WithZobrist) {
@@ -273,11 +273,11 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
                 rule50_.next(); // zHash_ kept unless king move affected castling rights
             }
 
-            MY.move(PiKing, from, to);
+            MY.hop(PiKing, from, to);
             MY.updateMovedKing(to);
             OP.setOpKing(~to);
             updateSliderAttacks<My>(MY.affectedBy(from, to)); // king cannot affect enemy attacks
-            if constexpr (Flags & WithEval) { accumulator.moveKing(*this, from, to); }
+            if constexpr (Flags & WithEval) { accumulator.kingHop(*this, from, to); }
             return shouldResetZHash; // end of king non-capture move
         }
     } // no king moves anymore
@@ -320,7 +320,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
     }
 
     Officer officer{*MY.piece(pi)}; // officers: Q, R, B, N
-    if constexpr (Flags & WithZobrist) { zobrist_.move(officer, from, to); }
+    if constexpr (Flags & WithZobrist) { zobrist_.hop(officer, from, to); }
 
     if (OP.has(~to)) {
         NonKingPiece captured{*OP.pieceAt(~to)};
@@ -332,9 +332,9 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
         }
 
         OP.capture(~to);
-        MY.move(pi, officer, from, to);
+        MY.hop(pi, officer, from, to);
         updateSliderAttacks<My>(MY.affectedBy(from) | PiMask{pi}, OP.affectedBy(~from));
-        if constexpr (Flags & WithEval) { accumulator.move(officer, from, to, captured); }
+        if constexpr (Flags & WithEval) { accumulator.capture(officer, from, to, captured); }
         return true; // end of officer's capture
     } else {
         if constexpr (Flags & WithZobrist) {
@@ -342,9 +342,9 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
             rule50_.next(); // zHash_ kept, unless moved rook with castling right
         }
 
-        MY.move(pi, officer, from, to);
+        MY.hop(pi, officer, from, to);
         updateSliderAttacks<My>(MY.affectedBy(from, to), OP.affectedBy(~from, ~to));
-        if constexpr (Flags & WithEval) { accumulator.move(officer, from, to); }
+        if constexpr (Flags & WithEval) { accumulator.hop(officer, from, to); }
         return shouldResetZHash; // end of officers's noncapture move
     }
 }
