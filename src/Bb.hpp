@@ -27,7 +27,7 @@ public:
     static constexpr Bb full() { return Bb{U64(0xffff'ffff'ffff'ffff)}; }
 
     constexpr Bb operator ~ () const { return Bb{::byteswap(v_)}; }
-    constexpr void move(Square from, Square to) { assert (from != to); *this -= Bb{from}; *this += Bb{to}; }
+    constexpr void hop(Square from, Square to) { assert (from != to); *this -= Bb{from}; *this += Bb{to}; }
 
     constexpr Bb pForward() const { return *this >> 8u; }
     constexpr Bb pBackward() const { return *this << 8u; }

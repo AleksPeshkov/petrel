@@ -61,7 +61,7 @@ ReturnStatus SearchLimits::iterationDeadlineReached() const { return reachedTime
 ReturnStatus SearchLimits::updateTimeStrategy(const PrincipalVariation& pv) {
     if (timeStrategy_ == ExactTime) { return ReturnStatus::Continue; }
 
-    auto bestMove = pv.getMove(0_ply);
+    auto bestMove = pv.move(0_ply);
     auto score = pv.score();
     auto depth = pv.depth();
 
@@ -849,7 +849,7 @@ ReturnStatus Node::searchRoot(const PositionMoves& pos) {
         if (depth >= The_uci.limits.maxDepth()) { return ReturnStatus::Continue; }
 
         The_uci.info_pv();
-        setMoves(The_uci.moves()); // refresh moves for next iteration
+        setMoves(The_uci.rootMoves()); // refresh moves for next iteration
         The_transpositionTable.nextAge();
 
         // refresh PV in TT in case it was overwritten

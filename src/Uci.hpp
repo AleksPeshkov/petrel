@@ -159,7 +159,7 @@ public:
     constexpr ChessVariant chessVariant() const { return chessVariant_; }
     constexpr Color colorToMove(Ply ply = 0_ply) const { return position_.colorToMove(ply); }
     constexpr auto fullMoveNumber(Ply ply = 0_ply) const { return position_.fullMoveNumber(ply); }
-    constexpr const auto& moves() const { return position_.moves(); }
+    constexpr const auto& rootMoves() const { return position_.moves(); }
 
     void info_pv() const;
     void info_perft_depth(Ply, node_count_t) const;
