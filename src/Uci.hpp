@@ -29,7 +29,7 @@ public:
     void setStartPos();
     void setPosition(istream&);
     void setBench(istream&);
-    void setIncremental(istream&);
+    void setShadow(istream&, PrincipalVariation&);
 
     Move randomMove() const;
     constexpr const auto& repetitions() const { return repetitions_; }

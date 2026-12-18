@@ -382,6 +382,17 @@ ReturnStatus Node::search() {
     }
     assert (!the_uci.pv.isFollowing());
 
+    if (canFollowShadow) {
+        assert (the_uci.pv.canFollowShadow(ply));
+        assert (isRoot() || (parent().canFollowShadow && parent().currentMove == the_uci.pv.shadowMove(parent().ply)));
+        auto shadowMove = the_uci.pv.shadowMove(ply);
+        assert (isPseudoLegal(shadowMove));
+        if ((bestMove.isNone() || shadowMove != bestMove)) {
+            RETURN_CUTOFF (searchMove(shadowMove));
+        }
+        canFollowShadow = false;
+    }
+
     if (isRoot()) {
         for (auto move : the_uci.rootBestMoves) {
             if (move.isNone()) { break; }
@@ -596,10 +607,24 @@ ReturnStatus Node::quiescence() {
     assert (!inCheck());
 
     // stand pat
+    if (the_uci.pv.isFollowing()) {
+        the_uci.pv.stopFollowing();
+        score = the_uci.pv.score(ply);
+        bound = ExactBound;
+        assert (currentMove.isNone());
+        return ReturnStatus::Continue;
+    } else if (canFollowShadow) {
+        assert (isRoot() || (parent().canFollowShadow && parent().currentMove == the_uci.pv.shadowMove(parent().ply)));
+        score = the_uci.pv.shadowScore(ply);
+        bound = ExactBound;
+        assert (currentMove.isNone());
+        return ReturnStatus::Continue;
+    }
+
+    // stand pat
     score = Score{cEval};
     if (beta <= score) {
         assert (currentMove.isNone());
-        the_uci.pv.stopFollowing();
         return ReturnStatus::Continue;
     }
     if (alpha < score) {
@@ -611,7 +636,7 @@ ReturnStatus Node::quiescence() {
     assert (child().alpha == -beta);
     assert (child().beta == -alpha);
 
-    if (bestMove.isAny() && bestMove.canBeKiller() == CanBeKiller::No) {
+    if (bestMove.isAny()) {
         RETURN_CUTOFF (searchMove(bestMove));
     }
     assert (!the_uci.pv.isFollowing());
@@ -675,6 +700,7 @@ ReturnStatus Node::searchNullMove() {
     //TRICK: null move not counted as movesMade()
     currentMove = {};
     child().childNullMove();
+    child().canFollowShadow = false;
 
     return negamax(Ply{ (14 + +depth) / 4 });
 }
@@ -698,6 +724,9 @@ ReturnStatus Node::searchMove(Move move, Ply R) {
     clearMove(from, to);
     currentMove = move;
     child().childMove(from, to);
+    child().canFollowShadow = canFollowShadow
+        && currentMove == the_uci.pv.shadowMove(ply)
+        && the_uci.pv.canFollowShadow(child().ply);
 
     return negamax(finalR(R));
 }
@@ -832,32 +861,29 @@ bool Node::isRepetition() const {
 void Node::setPosition(const PositionMoves& pos) {
     assert(isRoot());
     static_cast<PositionMoves&>(*this) = pos;
-    the_uci.rootBestMoves = {};
+    if (the_uci.pv.move().isAny()) { return; } // normal exit
 
-    auto& pv = the_uci.pv;
-    pv.newGame();
-
+    // look for TT as root move in case of timeout before finishing iteration 1
     auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(z()), z());
     if (!ttHit) { return; }
-
     auto ttMove = ttEntry.ttMove();
     if (ttMove.isNone()) { return; }
     if (!isPossibleMove(ttMove.from(), ttMove.to())) [[unlikely]] { return; }
     if (!ttEntry.isOk(inCheck())) [[unlikely]] { return; }
 
-    pv.newGame(toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score(0_ply) : Score{});
+    the_uci.pv.newGame(toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score(0_ply) : Score{});
 }
 
 ReturnStatus Node::searchRoot() {
     assert(isRoot());
     killers = {};
 
-    for (depth = 1_ply; depth.isOk(); ++depth) {
+    for (depth = 1_ply; depth <= the_uci.limits.maxDepth(); ++depth) {
         p_ttEntry = the_tt.prefetch<TtEntry>(z());
         alpha = Score{MateLoss};
         beta = Score{MateWin};
 
-        the_uci.pv.newIteration();
+        canFollowShadow = the_uci.pv.newIteration(depth);
         RETURN_IF_STOP (search());
         the_uci.pv.set(depth); // iteration fully completed
 

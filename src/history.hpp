@@ -1,6 +1,7 @@
 #ifndef HISTORY_HPP
 #define HISTORY_HPP
 
+#include "io.hpp"
 #include "Index.hpp"
 #include "Score.hpp"
 
@@ -133,29 +134,50 @@ public:
 class CACHE_ALIGN PrincipalVariation {
     // max moves for plies 0..63: 1 + 2 + ... + 64 = 2080, plus 1 for first unallocated sentinel
     static constexpr auto triangularArraySize = Ply::size() * (Ply::size()+1) / 2 + 1;
-    struct PvIndex : ::Index<PvIndex, triangularArraySize, u16_t> { constexpr PvIndex (_t v = 0) : Index{v} {} };
+    struct PvIndex : ::Index<PvIndex, triangularArraySize, i16_t> { constexpr PvIndex (_t v = 0) : Index{v} {} };
 
-    Ply depth_; // latest iteration PV depth
-    Score score_; // latest iteration PV root score
-    bool isFollowing_{false}; // follow previous PV at the beginning of each iteration
+// principal (best) variation:
 
-    Ply horizonPly_; // last allocated ply (0..63); pvIndex_[horizonPly_] points to first unallocated move
+    Score pvScore_; // latest iteration PV root score
+    Ply pvDepth_; // latest iteration PV depth
+    bool pvFollowing_{false}; // follow previous PV at the beginning of each iteration
+
+    Ply pvHorizonPly_; // last allocated ply (0..63); pvIndex_[pvHorizonPly_] points to first unallocated move
     array<PvIndex, Ply> pvIndex_; // ply moves located at pv_[pvIndex_[ply-1] .. pvIndex[ply]); ply == 0 starts at pv_[0]
-    array<Move, PvIndex> pv_; // allocated [0 .. pvIndex_[horizonPly_])
+    array<Move, PvIndex> pv_; // allocated [0 .. pvIndex_[pvHorizonPly_])
+
+// shadow (second best) variation:
+    static constexpr auto shadowArraySize = Ply::size() * (Ply::size()+1) / 2;
+    struct SvIndex : ::Index<SvIndex, shadowArraySize, i16_t> {
+        constexpr SvIndex(_t v = 0) : Index{v} {}
+        using Index::operator +;
+        SvIndex operator + (Ply ply) const { return v_ + +ply; }
+    };
+    static constexpr SvIndex svIndex(Ply ply) {
+        const int p = +ply;
+        const int n = Ply::size();
+        return static_cast<SvIndex::_t>(p * (2 * n - p + 1) / 2);
+    }
+
+    Ply svHorizonPly_;
+    array<Score, Ply> svScore_;
+    array<Ply, Ply> svDepth_;
+    array<Ply, Ply> svSize_;
+    array<Move, SvIndex> sv_; // triangular shadow variations
 
 public:
     PrincipalVariation () { newGame(); }
 
     constexpr void assertOk() const {
         assert (size() >= 1_ply);
-        assert (score_.isOk());
+        assert (pvScore_.isOk());
         assert (pvIndex_[{}] >= PvIndex{1});
 
         // Root move can only be empty when PV is completely uninitialized (no score, depth 0)
-        assert (pv_[{}].isAny() || (score_.isNone() && size() == 1_ply && depth_.isNone()));
+        assert (pv_[{}].isAny() || (pvScore_.isNone() && size() == 1_ply && pvDepth_.isNone()));
 
         // Any non-zero depth requires a valid root move and score
-        assert ((pv_[{}].isAny() && score_.isAny()) || depth_.isNone());
+        assert ((pv_[{}].isAny() && pvScore_.isAny()) || pvDepth_.isNone());
 
         // Every move in the root PV chunk [0 .. size()) must be valid when root move is present
         if (pv_[{}].isAny()) {
@@ -164,81 +186,87 @@ public:
             }
         }
 
-        // Triangular index monotonicity across active horizon [0 .. horizonPly_]
-        for (Ply p; p < horizonPly_; ++p) {
+        // Triangular index monotonicity across active PV horizon [0 .. horizonPly_]
+        for (Ply p; p < pvHorizonPly_; ++p) {
             assert (pvIndex_[p] < pvIndex_[p + 1_ply]);
         }
-        assert (pvIndex_[horizonPly_] <= PvIndex{triangularArraySize - 1});
+        assert (pvIndex_[pvHorizonPly_] <= PvIndex{triangularArraySize - 1});
     }
 
     // init with one-move PV or Move{} for clever optimization
-    constexpr void newGame(Move rootMove = {}, Score score = {}) {
-        assert (rootMove.isAny() || score.isNone());
+    constexpr void newGame(Move rootMove = {}, Score rootScore = {}) {
+        assert (rootMove.isAny() || rootScore.isNone());
 
-        depth_ = {};
-        score_ = score;
-        isFollowing_ = false;
+        pvDepth_ = {};
+        pvScore_ = rootScore;
+        pvFollowing_ = false;
 
-        horizonPly_ = {};
+        pvHorizonPly_ = {};
         pvIndex_[{}] = {1};
         pv_[{}] = rootMove;
+
+        svHorizonPly_ = {};
+        svScore_[{}] = {};
+        svSize_[{}] = {};
+        svDepth_[{}] = {};
 
         assertOk();
     }
 
-    constexpr void newIteration() {
-        isFollowing_ = score_.isAny();
-        horizonPly_ = {};
-        assertOk();
+    [[nodiscard]] constexpr bool newIteration(Ply pvDepth) {
+        pvFollowing_ = pvScore_.isAny();
+        pvHorizonPly_ = {};
+        if (pvDepth > svDepth_[{}]) { svSize_[{}] = {}; return false; }
+        return true;
     }
 
     // update PV
     constexpr void clear(Ply childPly) {
-        // horizon shrinking
+        // PV horizon shrinking
         assert (childPly.isAny());
         auto parentPly = childPly-1_ply;
-        if (horizonPly_ > parentPly) { horizonPly_ = parentPly; }
+        if (pvHorizonPly_ > parentPly) { pvHorizonPly_ = parentPly; }
     }
 
     // update PV
     void set(Ply ply, Move plyBestMove) {
         assert (plyBestMove.isAny());
-        assert (!isFollowing_);
+        assert (!pvFollowing_);
 
-        // horizon growing case
-        if (horizonPly_ < ply) {
-            auto free = pvIndex_[horizonPly_];
+        // PV horizon growing case
+        if (pvHorizonPly_ < ply) {
+            auto free = pvIndex_[pvHorizonPly_];
 
-            while (horizonPly_ < ply-1_ply) {
+            while (pvHorizonPly_ < ply-1_ply) {
                 // allocate space for clever optimization
                 pv_[free++] = {};
                 // build frontier pvIndex invariant
-                pvIndex_[++horizonPly_] = free;
+                pvIndex_[++pvHorizonPly_] = free;
             }
-            assert (horizonPly_ == ply-1_ply);
+            assert (pvHorizonPly_ == ply-1_ply);
 
             // frontier childPV is always empty
             pv_[free++] = plyBestMove;
-            pvIndex_[++horizonPly_] = free;
+            pvIndex_[++pvHorizonPly_] = free;
             assertOk();
             return;
         }
-        assert (horizonPly_ >= ply);
+        assert (pvHorizonPly_ >= ply);
 
         // clever optimization, we always reserve space for ply move
         auto to{ ply.isNone() ? PvIndex{} : pvIndex_[ply-1_ply] };
         pv_[to++] = plyBestMove;
 
-        if (horizonPly_ == ply) {
+        if (pvHorizonPly_ == ply) {
             // childPly is horizonPly, so childPv is empty
-            pvIndex_[horizonPly_] = to;
+            pvIndex_[pvHorizonPly_] = to;
             assertOk();
             return;
         }
 
-        // horizon shrinking after childPv collapsing
-        assert (horizonPly_ > ply);
-        horizonPly_ = ply;
+        // PV horizon shrinking after childPv collapsing
+        assert (pvHorizonPly_ > ply);
+        pvHorizonPly_ = ply;
 
         auto from = pvIndex_[ply]; // childPv begin (childPly = ply+1)
         auto free = pvIndex_[ply+1_ply]; // childPv end (first unallocated move after childPv)
@@ -247,7 +275,7 @@ public:
         if (pv_[from].isNone()) {
             assert (+from + 1 == +free);
             // childPv is null move, rare case of empty childPV
-            pvIndex_[horizonPly_] = to;
+            pvIndex_[pvHorizonPly_] = to;
             assertOk();
             return;
         }
@@ -255,7 +283,7 @@ public:
         if (to == from) {
             // clever optimization, childPv already in place, no need to move pv_
             // childPV end becomes the first unallocated move
-            pvIndex_[horizonPly_] = free;
+            pvIndex_[pvHorizonPly_] = free;
             assertOk();
             return;
         }
@@ -265,14 +293,14 @@ public:
         while (from < free) { pv_[to++] = pv_[from++]; }
 
         // moved childPV end becomes the first unallocated move
-        pvIndex_[horizonPly_] = to;
+        pvIndex_[pvHorizonPly_] = to;
         assertOk();
     }
 
-    constexpr void set(Ply depth) { depth_ = depth; }
-    constexpr void set(Score score) { score_ = score; }
-    constexpr Ply depth() const { return depth_; }
-    constexpr Score score(Ply ply = {}) const { return (+ply & 1) ? -score_ : score_; }
+    constexpr void set(Ply depth) { pvDepth_ = depth; }
+    constexpr void set(Score score) { pvScore_ = score; }
+    constexpr Ply depth() const { return pvDepth_; }
+    constexpr Score score(Ply ply = {}) const { return (+ply & 1) ? -pvScore_ : pvScore_; }
 
     constexpr Ply size() const { return Ply{ +pvIndex_[{}] }; } // root chunk size
     constexpr Move move(Ply ply = {}) const {
@@ -282,19 +310,52 @@ public:
         return move;
     }
 
-    constexpr bool isFollowing() const { return isFollowing_; }
-    constexpr void stopFollowing() { isFollowing_ = false; }
+    constexpr bool isFollowing() const { return pvFollowing_; }
+    constexpr void stopFollowing() { pvFollowing_ = false; }
 
     constexpr Move followMove(Ply ply) {
-        assert (isFollowing_);
-        assert (horizonPly_.isNone());
+        assert (pvFollowing_);
+        assert (pvHorizonPly_.isNone());
         assert (ply < size());
         assertOk();
 
-        isFollowing_ = ply < size()-1_ply; // ensure next PV follow move exists
+        pvFollowing_ = ply < size()-1_ply; // ensure next PV follow move exists
         auto move = this->move(ply);
         assert (move.isAny());
         return move;
+    }
+
+    constexpr bool canFollowShadow(Ply ply = {}) const {
+        return ply >= svHorizonPly_ && (ply-svHorizonPly_) < svSize_[svHorizonPly_];
+    }
+
+    constexpr Move shadowMove(Ply ply) const {
+        assert (canFollowShadow(ply));
+        return sv_[svIndex(svHorizonPly_) + (ply-svHorizonPly_)];
+    }
+
+    constexpr Score shadowScore(Ply ply) const {
+        assert (canFollowShadow(ply));
+        const Ply relPly = ply - svHorizonPly_;
+        return ((+relPly & 1) ? -svScore_[svHorizonPly_] : svScore_[svHorizonPly_]).fromPly(relPly);
+    }
+
+    void setShadow(Ply shadowPly, Ply shadowDepth) {
+        assert (size() > shadowPly);
+        svHorizonPly_ = {};
+        pvDepth_ = svDepth_[{}] = shadowDepth;
+        pvScore_ = score(shadowPly).fromPly(shadowPly);
+        svScore_[{}] = pvScore_.toPly(0_ply);
+
+        Ply to; PvIndex from{*shadowPly};
+        while (from < pvIndex_[{}]) {
+            pv_[{*to}] = pv_[from];
+            sv_[svIndex({}) + to++] = pv_[from++];
+        }
+        assert (to == size() - shadowPly);
+        svSize_[{}] = to;
+        pvIndex_[{}] = {*svSize_[{}]};
+        assertOk();
     }
 };
 

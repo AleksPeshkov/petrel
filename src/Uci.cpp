@@ -704,8 +704,62 @@ void UciPosition::setMoves(istream& is) {
     repetitions_.normalize(colorToMove_);
 }
 
-void UciPosition::setIncremental(istream& is) {
-    setMoves(is);
+void UciPosition::setShadow(istream& is, PrincipalVariation& pv) {
+    io::consume(is, "moves"); // optional
+
+    Ply ply; // how far advanced from last PV
+    Ply depth = pv.depth(); // search reductions and extensions simulation
+    bool hasShadow = depth.isAny();
+    assert (pv.move().isAny() || !hasShadow);
+
+    while (is >> std::ws && !is.eof()) {
+        auto before = is.tellg();
+
+        Square from; Square to;
+        readMove(is, from, to);
+
+        if (!is || !isPossibleMove(from, to)) {
+            io::fail_pos(is, before);
+            break;
+        }
+
+        Position::makeMove(from, to);
+        colorToMove_ = ~colorToMove_;
+        if (colorToMove_.is(White)) { ++fullMoveNumber_; }
+
+        if (rule50() == 0_ply) { repetitions_ = {}; }
+        repetitions_.push(colorToMove_, z());
+
+        generateMoves();
+
+        if (pv.size() - 1_ply == ply) {
+            hasShadow = false; // all PV consumed, nothing to follow
+            //TRICK: no need to check last PV move
+            continue;
+        }
+
+        if (hasShadow) {
+            auto pvMove = pv.move(ply);
+            if (pvMove.from() != from || pvMove.to() != to) {
+                hasShadow = false; // not part of old PV
+                continue;
+            }
+
+            ++ply;
+
+            depth = depth - 1_ply;
+            if (inCheck()) {
+                if (movesTotal() == 1 && depth <= 3_ply) { depth = depth + 1_ply; }
+                depth = depth + 1_ply;
+            }
+        }
+    }
+
+    if (hasShadow) { pv.setShadow(ply, depth); }
+    else { pv.newGame(); }
+
+    if (!hasShadow || ply.isAny()) { the_uci.rootBestMoves = {}; }
+    repetitions_.normalize(colorToMove_);
     isNewGame_ = false;
 }
 
@@ -926,7 +980,7 @@ void Uci::position() {
     ) {
         // current position string starts with lastPosition followed by whitespace (not mid-FEN or mid-move)
         io::ispanstream inputMoves{ current.substr(lastPosition.size()) };
-        position_.setIncremental(inputMoves);
+        position_.setShadow(inputMoves, pv);
         inputLine.span(inputMoves.unparsed());
     } else {
         position_.setPosition(inputLine);
@@ -960,12 +1014,13 @@ void Uci::go() {
 
         if (!limits.setLimits(go_, position_)) { break; } // no time left to search
         if (position_.movesTotal() == 0) { break; } // nothing to search
-        if (position_.movesTotal() == 1 && !isInfinite()) { break; } //TODO: add ponder TT move
+        if (position_.movesTotal() == 1 && !isInfinite()) { break; }
 
         bool started = mainSearchThread.start([this] {
             searchStack[{}].searchRoot();
             info_bestmove();
             searchStack[{}].setMoves(rootMoves());
+            pv.setShadow(0_ply, pv.depth());
         });
 
         if (!started) {

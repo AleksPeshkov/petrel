@@ -19,6 +19,7 @@ protected:
     Score alpha{MateLoss}; // alpha-beta window lower margin
     Score beta{MateWin}; // alpha-beta window upper margin
     Bound bound{FailLow}; // default FailLow, until Exact or FailHigh move will be found later
+    bool canFollowShadow{false}; // shadow is second best variation
 
     Move currentMove; // last move made from *this into *child
     Move bestMove; // TtMove or best move found
