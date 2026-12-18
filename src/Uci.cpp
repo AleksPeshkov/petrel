@@ -919,6 +919,31 @@ ostream& Uci::info_pv(ostream& os) const {
     return os;
 }
 
+#ifndef NDEBUG
+    void Node::assert_fail(const char* assertion, const char* file, unsigned int line, const char* function) const {
+        Output ob;
+        ob << assertion
+            << "\nposition fen "; The_uci.fen(ob, *this, this->ply);
+        ob << " (ply=" << ply << ", depth=" << depth
+            << ", score=" << score << ", alpha=" << alpha << ", beta=" << beta << ")\n";
+        ob << "current line: ";
+        for (Ply p{0}; p <= this->ply; ++p) { The_uci.move(ob, this->ancestor(this->ply - p).currentMove, p); }
+
+        std::string message{ ob.view() };
+        ob.clear();
+
+        ::assert_fail(message.c_str(), file, line, function);
+    }
+
+    void assert_fail(const char* assertion, const char* file, unsigned int line, const char* func) {
+        io::error( std::string("Assertion failed (") + file + ":" + std::to_string(line) + "): " + func + ": " + assertion);
+        std::exit(EXIT_FAILURE); // graceful exit without core dump
+    }
+#endif
+
+void io::error(std::string_view message) { The_uci.error(message); }
+
+
 void Uci::error(std::string_view prefix, std::string_view suffix) const {
     Output ob;
     ob << appName_ << " " << pid_ << " " << prefix << suffix << '\n';
@@ -937,28 +962,11 @@ void Uci::error(std::string_view prefix, std::string_view suffix) const {
     }
 
     auto error_message{ ob.view() };
-    std::cerr << error_message << std::flush;
+    io::cerr << error_message << std::flush;
     log('!', error_message);
 
     ob.clear();
 }
-
-#ifndef NDEBUG
-void Node::assert_fail(const char* assertion, const char* file, unsigned int line, const char* function) const {
-    Output ob;
-    ob << assertion
-        << "\nposition fen "; The_uci.fen(ob, *this, this->ply);
-    ob << " (ply=" << ply << ", depth=" << depth
-        << ", score=" << score << ", alpha=" << alpha << ", beta=" << beta << ")\n";
-    ob << "current line: ";
-    for (Ply p{0}; p <= this->ply; ++p) { The_uci.move(ob, this->ancestor(this->ply - p).currentMove, p); }
-
-    std::string message{ ob.view() };
-    ob.clear();
-
-    ::assert_fail(message.c_str(), file, line, function);
-}
-#endif
 
 void Uci::info(std::string_view message) const {
     if (message.empty()) { return; }

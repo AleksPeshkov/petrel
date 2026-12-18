@@ -1,22 +1,7 @@
-#include "nnue.hpp"
 #include "TestPassedPawns.hpp"
 #include "TestHyperbola.hpp"
 #include "TestHistoryMoves.hpp"
 #include "TestRepetitions.hpp"
-#include "Uci.hpp"
-
-const Nnue nnue;
-
-/* mocks */
-Tt The_transpositionTable{1 * 1024 * 1024};
-Uci The_uci{std::cout};
-
-void io::error(std::string_view) {}
-
-void assert_fail(const char* assertion, const char* file, unsigned int line, const char* func) {
-    std::cerr << "Assertion failed: " << func << ": " << assertion << " (" << file << ":" << line << ")";
-    std::exit(EXIT_FAILURE); // graceful exit without core dump
-}
 
 int main() {
     try {

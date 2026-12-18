@@ -1,7 +1,6 @@
 #include "Hyperbola.hpp"
 
-constinit const HyperbolaDir hyperbolaDir; // 4k 64*2*32
-constinit const HyperbolaSq hyperbolaSq; // 2k 64*32
+using std::cerr;
 
 void test_hyperbola_rook_attack() {
     Square from{D4};
@@ -17,9 +16,9 @@ void test_hyperbola_rook_attack() {
         Bb{A4} + Bb{B4} + Bb{C4} + Bb{E4} + Bb{F4} + Bb{G4} + Bb{H4};
 
     if (attacks != expected) {
-        std::cerr << "Occupied:\n" << occupied << "\n";
-        std::cerr << "Attacks:\n" << attacks << "\n";
-        std::cerr << "Expected:\n" << expected << "\n";
+        cerr << "Occupied:\n" << occupied << "\n";
+        cerr << "Attacks:\n" << attacks << "\n";
+        cerr << "Expected:\n" << expected << "\n";
     }
 
     assert ((attacks == expected) && "Rook attack failed");
@@ -40,9 +39,9 @@ void test_hyperbola_bishop_attack() {
         Bb{F3} + Bb{G2} + Bb{H1};
 
     if (attacks != expected) {
-        std::cerr << "Occupied:\n" << occupied << "\n";
-        std::cerr << "Attacks:\n" << attacks << "\n";
-        std::cerr << "Expected:\n" << expected << "\n";
+        cerr << "Occupied:\n" << occupied << "\n";
+        cerr << "Attacks:\n" << attacks << "\n";
+        cerr << "Expected:\n" << expected << "\n";
     }
 
     assert ((attacks == expected) && "Bishop attack failed on diagonal");
@@ -67,9 +66,9 @@ void test_hyperbola_queen_attack() {
         Bb{F3} + Bb{G2} + Bb{H1};
 
     if (attacks != expected) {
-        std::cerr << "Occupied:\n" << occupied << "\n";
-        std::cerr << "Attacks:\n" << attacks << "\n";
-        std::cerr << "Expected:\n" << expected << "\n";
+        cerr << "Occupied:\n" << occupied << "\n";
+        cerr << "Attacks:\n" << attacks << "\n";
+        cerr << "Expected:\n" << expected << "\n";
     }
 
     assert ((attacks == expected) && "Queen attack failed");

@@ -1,11 +1,7 @@
 #include "Hyperbola.hpp"
 #include "Uci.hpp"
 
-constexpr const InBetween inBetween;
-constinit const AttacksFrom attacksFrom;
-constinit const PiOneMask piOneMask;
-constinit const CastlingRules castlingRules;
-constinit const PieceCountTable pieceCountTable; // 48 6*8
+using std::cerr;
 
 void assertPassed(const char* fen, Square::_t sq, bool shouldBePassed, const char* msg) {
     UciPosition uciPosition;
@@ -15,13 +11,13 @@ void assertPassed(const char* fen, Square::_t sq, bool shouldBePassed, const cha
 
     Square square{sq};
     if (!pos.MY.has(square)) {
-        std::cerr << "ERROR: No pawn at " << square << " in FEN: " << fen << "\n";
+        cerr << "ERROR: No pawn at " << square << " in FEN: " << fen << "\n";
         assert (false);
     }
 
     bool isPassed = pos.bbPassedPawns().has(square);
     if (isPassed != shouldBePassed) {
-        std::cerr << "FAIL: " << msg
+        cerr << "FAIL: " << msg
                   << " -> expected " << (shouldBePassed ? "true" : "false")
                   << ", got " << (isPassed ? "true" : "false")
                   << " [FEN: " << fen << "]\n";
