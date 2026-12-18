@@ -827,6 +827,31 @@ void SearchLimits::ponderhit() {
     pondering_.store(false, std::memory_order_relaxed);
 }
 
+void UciLimits::readGo(istream& is) {
+    time = {}; // `wtime`/`btime`
+    inc = {}; // `winc`/`binc`
+    movetime = {};
+    nodes = NodeLimitNone;
+    movestogo = 0;
+    depth = Ply::last();
+    ponder = false;
+    infinite = false;
+
+    while (is >> std::ws, !is.eof()) {
+        if      (io::consume(is, "wtime"))    { is >> time[White]; }
+        else if (io::consume(is, "btime"))    { is >> time[Black]; }
+        else if (io::consume(is, "winc"))     { is >> inc[White]; }
+        else if (io::consume(is, "binc"))     { is >> inc[Black]; }
+        else if (io::consume(is, "movetime")) { is >> movetime; }
+        else if (io::consume(is, "nodes"))    { is >> nodes; }
+        else if (io::consume(is, "movestogo")){ is >> movestogo; if (movestogo < 0) { movestogo = 0; } }
+        else if (io::consume(is, "depth"))    { int d; is >> d;  if (Ply::isOk(d)) { depth = Ply{d}; } }
+        else if (io::consume(is, "ponder"))   { ponder = true; }
+        else if (io::consume(is, "infinite")) { infinite = true; }
+        else { break; }
+    }
+}
+
 bool SearchLimits::setLimits(const UciLimits& go, const UciPosition& position) {
     static constexpr TimeInterval NoTime{};
     const Color my{ position.colorToMove() };
@@ -1008,28 +1033,11 @@ void Uci::log(io::char_type tag, std::string_view message) const {
 }
 
 void Uci::move(ostream& os, Move move, Ply ply) const {
-    ::move(os, move, colorToMove(ply), chessVariant());
+    ::move(os, move, colorToMove(ply), chessVariant_);
 }
 
 void Uci::fen(ostream& os, const Position& pos, Ply ply) const {
-    ::fen(os, pos, colorToMove(ply), chessVariant(), fullMoveNumber(ply));
-}
-
-ostream& Uci::info_pv(ostream& os) const {
-    os << pv.score();
-
-    auto pvSize{ pv.size() };
-    if (pvSize.isNone()) { return os; } // empty PV (no legal moves at root)
-
-    os << " pv";
-    {
-        Color color{ colorToMove() };
-        for (Ply ply; ply < pvSize; ++ply) {
-            ::move(os, pv.move(ply), color, chessVariant());
-            color = ~color;
-        }
-    }
-    return os;
+    ::fen(os, pos, colorToMove(ply), chessVariant_, position_.fullMoveNumber(ply));
 }
 
 #ifndef NDEBUG
@@ -1127,7 +1135,7 @@ void Uci::uciok() const {
         << " default " << ::mebi(the_tt.size());
     ob << "\noption name Move Overhead type spin min " << UciLimits::MoveOverheadDefault << " max 10000 default " << go_.moveOverhead;
     ob << "\noption name Ponder type check default " << (go_.canPonder ? "true" : "false");
-    ob << "\noption name UCI_Chess960 type check default " << (chessVariant().is(Chess960) ? "true" : "false");
+    ob << "\noption name UCI_Chess960 type check default " << (chessVariant_.is(Chess960) ? "true" : "false");
     ob << "\noption name Debug type check default " << (debugOn_ ? "true" : "false");
     ob << "\noption name Debug Log File type string default " << (logFileName.empty() ? "<empty>" : logFileName);
     ob << "\nuciok";
@@ -1385,31 +1393,6 @@ void Uci::go() {
     }
 }
 
-void UciLimits::readGo(istream& is) {
-    time = {}; // `wtime`/`btime`
-    inc = {}; // `winc`/`binc`
-    movetime = {};
-    nodes = NodeLimitNone;
-    movestogo = 0;
-    depth = Ply::last();
-    ponder = false;
-    infinite = false;
-
-    while (is >> std::ws, !is.eof()) {
-        if      (io::consume(is, "wtime"))    { is >> time[White]; }
-        else if (io::consume(is, "btime"))    { is >> time[Black]; }
-        else if (io::consume(is, "winc"))     { is >> inc[White]; }
-        else if (io::consume(is, "binc"))     { is >> inc[Black]; }
-        else if (io::consume(is, "movetime")) { is >> movetime; }
-        else if (io::consume(is, "nodes"))    { is >> nodes; }
-        else if (io::consume(is, "movestogo")){ is >> movestogo; if (movestogo < 0) { movestogo = 0; } }
-        else if (io::consume(is, "depth"))    { int d; is >> d;  if (Ply::isOk(d)) { depth = Ply{d}; } }
-        else if (io::consume(is, "ponder"))   { ponder = true; }
-        else if (io::consume(is, "infinite")) { infinite = true; }
-        else { break; }
-    }
-}
-
 void Uci::outputBestMove() {
     std::string bestmove; // empty
     swapBestMove(bestmove); // cleanup
@@ -1432,10 +1415,6 @@ void Uci::ponderhit() {
     outputBestMove();
     limits.ponderhit();
     std::this_thread::yield();
-}
-
-void Uci::wait() {
-    mainSearchThread.waitNotBusy();
 }
 
 template <bool Instant>
@@ -1472,6 +1451,23 @@ ostream& Uci::info_nps(ostream& os) const {
 
     lastInfoNodes_ = nodes;
     lastInfoTime_ = time;
+    return os;
+}
+
+ostream& Uci::info_pv(ostream& os) const {
+    os << pv.score();
+
+    auto pvSize{ pv.size() };
+    if (pvSize.isNone()) { return os; } // empty PV (no legal moves at root)
+
+    os << " pv";
+    {
+        Color color{ colorToMove() };
+        for (Ply ply; ply < pvSize; ++ply) {
+            ::move(os, pv.move(ply), color, chessVariant_);
+            color = ~color;
+        }
+    }
     return os;
 }
 
@@ -1598,6 +1594,7 @@ void Uci::bench(std::string_view goLimits) {
         inputLine.clear();
         inputLine.str({fen.data(), fen.size()});
 
+        newGame();
         position_.readFen(inputLine);
         setPositionMoves();
 
@@ -1613,7 +1610,6 @@ void Uci::bench(std::string_view goLimits) {
             ob << "\ngo " << goLimits;
         }
 
-        newGame();
         newSearch();
         if (limits.setLimits(go_, position_)) {
             auto searchStart = lastInfoTime_;
