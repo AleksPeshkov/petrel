@@ -20,6 +20,8 @@ class UciPosition : public PositionMoves {
     istream& readEnPassant(istream&);
     istream& readMove(istream&, Square&, Square&) const;
 public:
+    UciPosition () { setStartPos(); }
+    void setStartPos();
     void readFen(istream&);
     void playMoves(istream&, Repetitions&);
 
@@ -125,7 +127,6 @@ private:
 
     void newGame();
     void newSearch(bool isGo = true);
-    void readStartPos();
     void setPositionMoves();
     void setHash();
     void setDebugOn();
