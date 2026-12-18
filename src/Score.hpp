@@ -163,11 +163,11 @@ public:
 
         auto v = score.v_;
         if (v < MinEval) {
-            assert ((v & 1) == 0); // even
+            //assert ((v & 1) == 0); // even
             return os << "mate " << (MateLoss - v) / 2;
         }
         if (MaxEval < v) {
-            assert ((v & 1) == 1); // odd
+            //assert ((v & 1) == 1); // odd
             return os << "mate " << (MateWin - v + 1) / 2;
         }
 

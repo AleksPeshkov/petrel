@@ -32,6 +32,12 @@ template <IndexLike Index> constexpr auto range() {
 
 template <int Size> constexpr auto range() { return std::views::iota(0, Size); }
 
+template <IndexLike Index> constexpr auto range(Index max) {
+    return std::views::iota(0, +max + 1) | std::views::transform(
+        [](int i) { return Index{static_cast<typename Index::_t>(i)}; }
+    );
+}
+
 // Multidimensional array template
 template <typename V, IndexLike Index, IndexLike... Indices>
 class array : public std::array<array<V, Indices...>, Index::size()> {
