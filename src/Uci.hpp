@@ -19,13 +19,11 @@ class UciPosition : public PositionMoves {
     istream& readCastling(istream&);
     istream& readEnPassant(istream&);
     istream& readMove(istream&, Square&, Square&) const;
-
 public:
     void readFen(istream&);
     void playMoves(istream&, Repetitions&);
 
     Move firstRootMove() const;
-
     constexpr Side sideOf(Color color) const { return colorToMove_.is(color) ? My : Op; }
     constexpr Color colorToMove(Ply ply = {}) const { return colorToMove_.ply(ply); }
     constexpr auto fullMoveNumber(Ply ply = {}) const { return fullMoveNumber_ + (+ply + +colorToMove_) / 2; }
@@ -61,21 +59,21 @@ class Uci {
 
     mutable std::mutex outMutex; // for both out_ and logFile
     ostream& out_; // UCI output stream
-    mutable std::ofstream logFile;
 
-    std::string bestmove_; // in infinite or ponder mode we cannot send bestmove immediately
     std::mutex bestmoveMutex;
+    std::string bestmove_; // in infinite or ponder mode we cannot send bestmove immediately
     bool infinite_{false}; // should delay bestmove output
 
     mutable node_count_t lastInfoNodes_{0}; // avoid output duplicate 'info nps'
     mutable node_count_t lastNpsNodes_{0}; // avoid output instant nps for too short interval
     mutable TimePoint lastInfoTime_{}; // time for lastInfoNodes_
-    mutable TimePoint lastNpsTime_{}; // time for lastNpsTime_
+    mutable TimePoint lastNpsTime_{}; // time for lastNpsNodes_
 
 // log pretty printing:
 
+    mutable std::ofstream logFile;
     TimePoint logStartTime; // base time for logging
-    const int pid_; // system process id (for debug output)
+    const int pid_; // system process id (for log output)
     std::string appName_{"petrel"};
 
 #ifndef NDEBUG
@@ -121,7 +119,7 @@ private:
     void go();
     void stop();
     void ponderhit();
-    void wait();
+    void wait() { mainSearchThread.waitNotBusy(); }
     void bench();
     void perft();
 
@@ -134,16 +132,15 @@ private:
 
     void swapBestMove(std::string&);
     void outputBestMove();
-
     void info_bestmove();
     void info_perft_bestmove() const;
 
     constexpr bool hasNewNodes() const { return lastInfoNodes_ != limits.getNodes(); }
     template <bool = false> ostream& info_nps(ostream&) const;
 
-    void info(std::string_view) const; // output to log file
-    void log(io::char_type tag, std::string_view) const; // log messages to the logFile named by logFileName
     void _log(io::char_type tag, std::string_view, bool flush = true) const; // write into logFile without mutex and logFileName check
+    void log(io::char_type tag, std::string_view) const; // log messages to the logFile named by logFileName
+    void info(std::string_view) const; // output to log file
 
 public:
     Uci (ostream&);
@@ -155,9 +152,7 @@ public:
     void output(std::string_view, bool flush = true) const; // output to cout and (if debugOn_) to log file
     COLD void error(std::string_view prefix, std::string_view suffix = {}) const; // output to cerr and log file
 
-    constexpr ChessVariant chessVariant() const { return chessVariant_; }
     constexpr Color colorToMove(Ply ply = {}) const { return position_.colorToMove(ply); }
-    constexpr auto fullMoveNumber(Ply ply = {}) const { return position_.fullMoveNumber(ply); }
     constexpr const auto& rootMoves() const { return position_.moves(); }
 
     void info_pv() const;
