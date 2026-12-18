@@ -1,6 +1,8 @@
 #ifndef COMMON_HPP
 #define COMMON_HPP
 
+#include <string_view>
+
 #define COLD __attribute__((cold))
 
 #ifdef assert
@@ -10,7 +12,7 @@
 #ifndef NDEBUG
 
 // custom assert() with logging, defined in main.cpp
-COLD void assert_fail(const char* assertion, const char* file, unsigned int line, const char* function) __attribute__ ((__noreturn__));
+COLD void assert_fail(std::string_view assertion, const char* file, unsigned int line, const char* function) __attribute__ ((__noreturn__));
 
 #define assert(expr) \
     do { \
