@@ -149,7 +149,7 @@ template <typename T> static T mebi(T bytes) { return bytes / (1024 * 1024); }
 template <typename T> static constexpr T permil(T n, T m) { return (n * 1000) / m; }
 
 template <typename T> concept Formattable = requires(const T& t, ostream& os) { t.format(os); };
-template <Formattable F> ostream& operator<<(ostream& os, const F& formattable) { formattable.format(os); return os; }
+template <Formattable F> ostream& operator << (ostream& os, const F& formattable) { formattable.format(os); return os; }
 
 // apos ' after millions
 struct Mega {
@@ -554,81 +554,6 @@ public:
 
 } // anonymous namespace
 
-istream& UciPosition::readMove(istream& is, Square& from, Square& to) const {
-    auto before = is.tellg();
-    is >> from >> to;
-    if (!is) { return io::fail_pos(is, before); }
-
-    if (colorToMove_.is(Black)) { from = ~from; to = ~to; }
-
-    if (!_(My).has(from)) { return io::fail_pos(is, before); }
-
-    // convert special moves (castling, promotion, ep) to the internal move format
-    if (_(My).isPawn(from)) {
-        if (from.isOn(Rank7)) {
-            Officer promoted{Queen}; // default
-            is >> promoted;
-            is.clear(); // promotion piece is optional
-            to = {to.file(), ::rankOf(promoted)};
-            return is;
-        }
-
-        if (from.isOn(Rank5) && _(Op).hasEnPassant() && _(Op).fileEnPassant().is(to.file())) {
-            to = {to.file(), Rank5};
-            return is;
-        }
-
-        // else is normal pawn move
-        return is;
-    }
-
-    if (_(My).isKing(from)) {
-        if (_(My).has(to)) { // Chess960 castling encoding
-            if (!_(My).isCastling(to)) { return io::fail_pos(is, before); }
-
-            std::swap(from, to);
-            return is;
-        }
-        if (from.is(E1) && to.is(G1)) {
-            if (!_(My).has(H1) || !_(My).isCastling(H1)) { return io::fail_pos(is, before); }
-
-            from = H1; to = E1;
-            return is;
-        }
-        if (from.is(E1) && to.is(C1)) {
-            if (!_(My).has(A1) || !_(My).isCastling(A1)) { return io::fail_pos(is, before); }
-
-            from = A1; to = E1;
-            return is;
-        }
-        // else is normal king move
-    }
-
-    return is;
-}
-
-void UciPosition::playMoves(istream& is, Repetitions& repetitions) {
-    while (is >> std::ws && !is.eof()) {
-        auto before = is.tellg();
-
-        Square from; Square to;
-
-        if (!readMove(is, from, to) || !isPossibleMove(from, to)) {
-            io::fail_pos(is, before);
-            return;
-        }
-
-        Position::makeMove(from, to);
-        generateMoves();
-        colorToMove_ = ~colorToMove_;
-
-        if (rule50() == 0_ply) { repetitions = {}; }
-        repetitions.push(colorToMove_, z());
-
-        if (colorToMove_.is(White)) { ++fullMoveNumber_; }
-    }
-}
-
 istream& UciPosition::readBoard(istream& is) {
     FenToBoard board;
     if (!read(is, board)) { return is; };
@@ -708,6 +633,81 @@ void UciPosition::readFen(istream& is) {
     generateMoves();
 }
 
+istream& UciPosition::readMove(istream& is, Square& from, Square& to) const {
+    auto before = is.tellg();
+    is >> from >> to;
+    if (!is) { return io::fail_pos(is, before); }
+
+    if (colorToMove_.is(Black)) { from = ~from; to = ~to; }
+
+    if (!_(My).has(from)) { return io::fail_pos(is, before); }
+
+    // convert special moves (castling, promotion, ep) to the internal move format
+    if (_(My).isPawn(from)) {
+        if (from.isOn(Rank7)) {
+            Officer promoted{Queen}; // default
+            is >> promoted;
+            is.clear(); // promotion piece is optional
+            to = {to.file(), ::rankOf(promoted)};
+            return is;
+        }
+
+        if (from.isOn(Rank5) && _(Op).hasEnPassant() && _(Op).fileEnPassant().is(to.file())) {
+            to = {to.file(), Rank5};
+            return is;
+        }
+
+        // else is normal pawn move
+        return is;
+    }
+
+    if (_(My).isKing(from)) {
+        if (_(My).has(to)) { // Chess960 castling encoding
+            if (!_(My).isCastling(to)) { return io::fail_pos(is, before); }
+
+            std::swap(from, to);
+            return is;
+        }
+        if (from.is(E1) && to.is(G1)) {
+            if (!_(My).has(H1) || !_(My).isCastling(H1)) { return io::fail_pos(is, before); }
+
+            from = H1; to = E1;
+            return is;
+        }
+        if (from.is(E1) && to.is(C1)) {
+            if (!_(My).has(A1) || !_(My).isCastling(A1)) { return io::fail_pos(is, before); }
+
+            from = A1; to = E1;
+            return is;
+        }
+        // else is normal king move
+    }
+
+    return is;
+}
+
+void UciPosition::playMoves(istream& is, Repetitions& repetitions) {
+    while (is >> std::ws && !is.eof()) {
+        auto before = is.tellg();
+
+        Square from; Square to;
+
+        if (!readMove(is, from, to) || !isPossibleMove(from, to)) {
+            io::fail_pos(is, before);
+            return;
+        }
+
+        Position::makeMove(from, to);
+        generateMoves();
+        colorToMove_ = ~colorToMove_;
+
+        if (rule50() == 0_ply) { repetitions = {}; }
+        repetitions.push(colorToMove_, z());
+
+        if (colorToMove_.is(White)) { ++fullMoveNumber_; }
+    }
+}
+
 // fast exit: return the first legal move found
 Move UciPosition::firstRootMove() const {
     for (Pi pi : _(My).any()) {
@@ -734,6 +734,31 @@ void SearchLimits::stop() {
 
 void SearchLimits::ponderhit() {
     pondering_.store(false, std::memory_order_relaxed);
+}
+
+void UciLimits::readGo(istream& is) {
+    time = {}; // `wtime`/`btime`
+    inc = {}; // `winc`/`binc`
+    movetime = {};
+    nodes = NodeLimitNone;
+    movestogo = 0;
+    depth = Ply::last();
+    ponder = false;
+    infinite = false;
+
+    while (is >> std::ws, !is.eof()) {
+        if      (io::consume(is, "wtime"))    { is >> time[White]; }
+        else if (io::consume(is, "btime"))    { is >> time[Black]; }
+        else if (io::consume(is, "winc"))     { is >> inc[White]; }
+        else if (io::consume(is, "binc"))     { is >> inc[Black]; }
+        else if (io::consume(is, "movetime")) { is >> movetime; }
+        else if (io::consume(is, "nodes"))    { is >> nodes; }
+        else if (io::consume(is, "movestogo")){ is >> movestogo; if (movestogo < 0) { movestogo = 0; } }
+        else if (io::consume(is, "depth"))    { int d; is >> d;  if (Ply::isOk(d)) { depth = Ply{d}; } }
+        else if (io::consume(is, "ponder"))   { ponder = true; }
+        else if (io::consume(is, "infinite")) { infinite = true; }
+        else { break; }
+    }
 }
 
 bool SearchLimits::setLimits(const UciLimits& go, const UciPosition& position) {
@@ -917,28 +942,11 @@ void Uci::log(io::char_type tag, std::string_view message) const {
 }
 
 void Uci::move(ostream& os, Move move, Ply ply) const {
-    ::move(os, move, colorToMove(ply), chessVariant());
+    ::move(os, move, colorToMove(ply), chessVariant_);
 }
 
 void Uci::fen(ostream& os, const Position& pos, Ply ply) const {
-    ::fen(os, pos, colorToMove(ply), chessVariant(), fullMoveNumber(ply));
-}
-
-ostream& Uci::info_pv(ostream& os) const {
-    os << pv.score();
-
-    auto pvSize{ pv.size() };
-    if (pvSize.isNone()) { return os; } // empty PV (no legal moves at root)
-
-    os << " pv";
-    {
-        Color color{ colorToMove() };
-        for (Ply ply; ply < pvSize; ++ply) {
-            ::move(os, pv.move(ply), color, chessVariant());
-            color = ~color;
-        }
-    }
-    return os;
+    ::fen(os, pos, colorToMove(ply), chessVariant_, position_.fullMoveNumber(ply));
 }
 
 #ifndef NDEBUG
@@ -1036,7 +1044,7 @@ void Uci::uciok() const {
         << " default " << ::mebi(the_tt.size());
     ob << "\noption name Move Overhead type spin min " << UciLimits::MoveOverheadDefault << " max 10000 default " << go_.moveOverhead;
     ob << "\noption name Ponder type check default " << (go_.canPonder ? "true" : "false");
-    ob << "\noption name UCI_Chess960 type check default " << (chessVariant().is(Chess960) ? "true" : "false");
+    ob << "\noption name UCI_Chess960 type check default " << (chessVariant_.is(Chess960) ? "true" : "false");
     ob << "\noption name Debug type check default " << (debugOn_ ? "true" : "false");
     ob << "\noption name Debug Log File type string default " << (logFileName.empty() ? "<empty>" : logFileName);
     ob << "\nuciok";
@@ -1299,31 +1307,6 @@ void Uci::go() {
     }
 }
 
-void UciLimits::readGo(istream& is) {
-    time = {}; // `wtime`/`btime`
-    inc = {}; // `winc`/`binc`
-    movetime = {};
-    nodes = NodeLimitNone;
-    movestogo = 0;
-    depth = Ply::last();
-    ponder = false;
-    infinite = false;
-
-    while (is >> std::ws, !is.eof()) {
-        if      (io::consume(is, "wtime"))    { is >> time[White]; }
-        else if (io::consume(is, "btime"))    { is >> time[Black]; }
-        else if (io::consume(is, "winc"))     { is >> inc[White]; }
-        else if (io::consume(is, "binc"))     { is >> inc[Black]; }
-        else if (io::consume(is, "movetime")) { is >> movetime; }
-        else if (io::consume(is, "nodes"))    { is >> nodes; }
-        else if (io::consume(is, "movestogo")){ is >> movestogo; if (movestogo < 0) { movestogo = 0; } }
-        else if (io::consume(is, "depth"))    { int d; is >> d;  if (Ply::isOk(d)) { depth = Ply{d}; } }
-        else if (io::consume(is, "ponder"))   { ponder = true; }
-        else if (io::consume(is, "infinite")) { infinite = true; }
-        else { break; }
-    }
-}
-
 void Uci::outputBestMove() {
     std::string bestmove; // empty
     swapBestMove(bestmove); // cleanup
@@ -1346,10 +1329,6 @@ void Uci::ponderhit() {
     outputBestMove();
     limits.ponderhit();
     std::this_thread::yield();
-}
-
-void Uci::wait() {
-    mainSearchThread.waitNotBusy();
 }
 
 template <bool Instant>
@@ -1386,6 +1365,23 @@ ostream& Uci::info_nps(ostream& os) const {
 
     lastInfoNodes_ = nodes;
     lastInfoTime_ = time;
+    return os;
+}
+
+ostream& Uci::info_pv(ostream& os) const {
+    os << pv.score();
+
+    auto pvSize{ pv.size() };
+    if (pvSize.isNone()) { return os; } // empty PV (no legal moves at root)
+
+    os << " pv";
+    {
+        Color color{ colorToMove() };
+        for (Ply ply; ply < pvSize; ++ply) {
+            ::move(os, pv.move(ply), color, chessVariant_);
+            color = ~color;
+        }
+    }
     return os;
 }
 
@@ -1508,6 +1504,7 @@ void Uci::bench(std::string_view goLimits) {
         inputLine.clear();
         inputLine.str({fen.data(), fen.size()});
 
+        newGame();
         position_.readFen(inputLine);
         setPositionMoves();
 
@@ -1523,7 +1520,6 @@ void Uci::bench(std::string_view goLimits) {
             ob << "\ngo " << goLimits;
         }
 
-        newGame();
         newSearch();
         if (limits.setLimits(go_, position_)) {
             auto searchStart = lastInfoTime_;
