@@ -633,6 +633,15 @@ void UciPosition::readFen(istream& is) {
     generateMoves();
 }
 
+void UciPosition::setStartPos() {
+    static std::istringstream startpos{"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"};
+    readFen(startpos);
+
+    // rewind for next use:
+    startpos.clear();
+    startpos.seekg(0);
+}
+
 istream& UciPosition::readMove(istream& is, Square& from, Square& to) const {
     auto before = is.tellg();
     is >> from >> to;
@@ -1191,17 +1200,8 @@ void Uci::setHash() {
 
 void Uci::ucinewgame() {
     newGame();
-    readStartPos();
+    position_.setStartPos();
     setPositionMoves();
-}
-
-void Uci::readStartPos() {
-    static std::istringstream startpos{"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"};
-    position_.readFen(startpos);
-
-    // rewind for next use:
-    startpos.clear();
-    startpos.seekg(0);
 }
 
 void Uci::position() {
@@ -1221,7 +1221,7 @@ void Uci::position() {
     if (consume("fen")) {
         position_.readFen(inputLine);
     } else if (consume("startpos")) {
-        readStartPos();
+        position_.setStartPos();
     }
 
     setPositionMoves();
