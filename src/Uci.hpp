@@ -140,7 +140,6 @@ private:
 
     constexpr bool hasNewNodes() const { return lastInfoNodes_ != limits.getNodes(); }
     template <bool = false> ostream& info_nps(ostream&) const;
-    ostream& info_pv(ostream&) const;
 
     void info(std::string_view) const; // output to log file
     void log(io::char_type tag, std::string_view) const; // log messages to the logFile named by logFileName
@@ -168,6 +167,7 @@ public:
 
     void move(ostream&, Move, Ply = {}) const;
     void fen(ostream&, const Position&, Ply = {}) const;
+    ostream& info_pv(ostream&) const;
 };
 extern Uci the_uci;
 

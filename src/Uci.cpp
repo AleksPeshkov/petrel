@@ -1,4 +1,5 @@
 #include <set>
+#include "common.hpp"
 #include "perft.hpp"
 #include "search.hpp"
 #include "Position_impl.hpp"
@@ -521,23 +522,35 @@ ostream& move(ostream& os, Move move, Color colorToMove, ChessVariant chessVaria
     return os;
 }
 
-// std::ostringstream output buffer, flushed on destruction
-class Output {
-    static thread_local std::ostringstream ob;
+// std::ostringstream output buffer
+class OStream {
+    static thread_local std::ostringstream buf;
+    OStream (const OStream&) = delete;
+    OStream& operator= (const OStream&) = delete;
+public:
+    OStream () = default;
+
+    std::string_view take() {
+        auto pos = buf.tellp();
+        auto view = buf.view().substr(0, pos > 0 ? static_cast<size_t>(pos) : 0);
+        buf.seekp(0);
+        buf.clear();
+        return view;
+    }
+
+    operator std::ostringstream& () const { return buf; }
+    template <typename T> OStream& operator << (T&& val) { buf << std::forward<T>(val); return *this; }
+};
+thread_local std::ostringstream OStream::buf{ []{ std::string s; s.reserve(1024); return s; }() };
+
+// RAII output stream, flushed to the_uci.output() on destruction
+class Output : public OStream {
     bool flush_;
-    Output (const Output&) = delete;
-    Output& operator= (const Output&) = delete;
 public:
     Output (bool flush = true) : flush_{flush} {}
     ~Output () { flush(flush_); }
-    auto view() const { return ob.view(); }
-    void clear() { ob.str({}); ob.clear(); }
-    void flush(bool _flush = true) { the_uci.output(ob.view(), _flush); clear(); }
-
-    operator std::ostringstream& () const { return ob; }
-    template <typename T> Output& operator<<(T&& val) { ob << std::forward<T>(val); return *this; }
+    void flush(bool _flush = true) { the_uci.output(take(), _flush); }
 };
-thread_local std::ostringstream Output::ob;
 
 } // anonymous namespace
 
@@ -929,52 +942,51 @@ ostream& Uci::info_pv(ostream& os) const {
 }
 
 #ifndef NDEBUG
-    void Node::assert_fail(const char* assertion, const char* file, unsigned int line, const char* function) const {
-        Output ob;
-        ob << assertion
-            << "\nposition fen "; the_uci.fen(ob, *this, this->ply);
-        ob << " (ply=" << ply << ", depth=" << depth
-            << ", score=" << score << ", alpha=" << alpha << ", beta=" << beta << ")\n";
-        ob << "current line: ";
-        for (Ply p; p <= this->ply; ++p) { the_uci.move(ob, this->ancestor(this->ply - p).currentMove, p); }
+    void Node::assert_fail(std::string_view assertion, const char* file, unsigned int line, const char* func) const {
+        OStream os; os << "Assertion failed (" << file << ": " << line << "): " << func << ": " << assertion;
+        os << "\nroot fen " ; the_uci.fen(os, the_uci.searchStack[{}]);
+        os << " moves";
+        for (Ply p; p <= this->ply; ++p) { the_uci.move(os, the_uci.searchStack[p].currentMove, p); }
 
-        std::string message{ ob.view() };
-        ob.clear();
+        os << "\nnode " << the_uci.limits.getNodes() << " fen "; the_uci.fen(os, *this, this->ply);
+        os << "\nply " << ply
+            << ", depth " << depth
+            << "," << score
+            << ", alpha" << alpha
+            << ", beta" << beta
+            << ")"
+        ;
 
-        ::assert_fail(message.c_str(), file, line, function);
+        os << "\ndepth " << the_uci.pv.depth(); the_uci.info_pv(os) << '\n';
+
+        io::error(std::string{ os.take() });
+        std::exit(EXIT_FAILURE); // graceful exit without core dump
     }
 
-    void assert_fail(const char* assertion, const char* file, unsigned int line, const char* func) {
-        io::error( std::string("Assertion failed (") + file + ":" + std::to_string(line) + "): " + func + ": ", assertion);
+    void assert_fail(std::string_view assertion, const char* file, unsigned int line, const char* func) {
+        OStream os; os << "Assertion failed (" << file << ": " << line << "): " << func << ": " << assertion;
+        io::error(std::string{ os.take() });
         std::exit(EXIT_FAILURE); // graceful exit without core dump
     }
 #endif
 
 void io::error(std::string_view prefix, std::string_view suffix) { the_uci.error(prefix, suffix); }
 
-
 void Uci::error(std::string_view prefix, std::string_view suffix) const {
-    Output ob;
-    ob << appName_ << " " << pid_ << " " << prefix << suffix << '\n';
+    OStream os;
+    os << appName_ << " " << pid_ << " " << prefix << suffix << '\n';
 
     // search debugging info
     if (limits.getNodes() > 0) {
-        ob << "root fen "; fen(ob, position_);
-        ob << " node " << limits.getNodes() << " depth " << pv.depth();
-        info_pv(ob) << '\n';
-
 #ifndef NDEBUG
-    if (!debugPosition.empty()) { ob << debugPosition << '\n'; }
-    if (!debugGo.empty()) { ob << debugGo << '\n'; }
+    if (!debugPosition.empty()) { os << debugPosition << '\n'; }
+    if (!debugGo.empty()) { os << debugGo << '\n'; }
 #endif
-
     }
 
-    auto error_message{ ob.view() };
+    auto error_message{ os.take() };
     io::cerr << error_message << std::flush;
     log('!', error_message);
-
-    ob.clear();
 }
 
 void Uci::info(std::string_view message) const {
@@ -1426,10 +1438,9 @@ void Uci::info_bestmove() {
     }
 
     if (delayed) {
-        std::string bestmove{ ob.view() };
+        std::string bestmove{ ob.take() };
         swapBestMove(bestmove); // save bestmove for later output
         if (!bestmove.empty()) { error("old bestmove ignored: ", bestmove); }
-        ob.clear(); // prevent sending now
     }
 }
 

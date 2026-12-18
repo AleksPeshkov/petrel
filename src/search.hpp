@@ -76,7 +76,7 @@ protected:
 
 #ifndef NDEBUG
     // defined in Uci.cpp
-    COLD void assert_fail(const char* assertion, const char* file, unsigned int line, const char* function) const;
+    COLD void assert_fail(std::string_view assertion, const char* file, unsigned int line, const char* function) const;
 #endif
 
 public:
