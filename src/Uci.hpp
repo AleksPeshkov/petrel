@@ -137,8 +137,6 @@ private:
 
     bool isInfinite() const { return limits.pondering() || infinite_; }
     void wait() { mainSearchThread.waitNotBusy(); }
-    void swapBestMove(std::string&);
-    void outputBestMove();
     void info_bestmove();
     void info_perft_bestmove() const;
 

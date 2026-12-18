@@ -933,10 +933,6 @@ void Uci::newSearch(bool isGo) {
     the_tt.newSearch(the_ttMeta.writes > 0, isGo);
     the_ttMeta.newSearch();
 
-    std::string bestmove; // empty
-    swapBestMove(bestmove); // cleanup
-    if (!bestmove.empty()) { error("newsearch(), bestmove was not empty: ", bestmove); }
-
     lastInfoTime_ = lastNpsTime_ = limits.newSearch();
     lastInfoNodes_ = lastNpsNodes_ = 0;
 }
@@ -977,11 +973,10 @@ void Uci::go() {
 
 void Uci::info_bestmove() {
     Output ob;
-    auto delayedOutput = isInfinite();
 
     if (limits.getNodes() > 0) {
         ob << "info depth " << pv.depth(); info_nps(ob); info_pv(ob);
-        if (delayedOutput) { ob.flush(); } else { ob << '\n'; }
+        if (isInfinite()) { ob.flush(); } else { ob << '\n'; }
     }
 
     Move bestmove = pv.move();
@@ -992,35 +987,31 @@ void Uci::info_bestmove() {
         ob << " ponder"; move(ob, pv.move(1_ply), 1_ply);
     }
 
-    if (delayedOutput) {
-        std::string bestMove{ ob.take() };
-        swapBestMove(bestMove); // save bestmove for later output
-        if (!bestMove.empty()) { error("old bestmove ignored: ", bestMove); }
+    {
+        std::scoped_lock lock{bestmoveMutex};
+        if (isInfinite()) { bestmove_ = ob.take(); }
     }
 }
 
 void Uci::stop() {
-    infinite_ = false;
-    outputBestMove();
-    limits.stop();
+    {
+        std::scoped_lock lock{bestmoveMutex};
+        limits.stop();
+        infinite_ = false;
+        output(bestmove_);
+        bestmove_.clear();
+    }
     wait();
 }
 
 void Uci::ponderhit() {
-    outputBestMove();
-    limits.ponderhit();
+    {
+        std::scoped_lock lock{bestmoveMutex};
+        limits.ponderhit();
+        output(bestmove_);
+        bestmove_.clear();
+    }
     std::this_thread::yield();
-}
-
-void Uci::outputBestMove() {
-    std::string bestmove; // empty
-    swapBestMove(bestmove); // cleanup
-    output(bestmove); // usually empty and does nothing
-}
-
-void Uci::swapBestMove(std::string& bestmove) {
-    std::scoped_lock lock{bestmoveMutex};
-    bestmove_.swap(bestmove);
 }
 
 void Uci::output(std::string_view message, bool flush) const {
