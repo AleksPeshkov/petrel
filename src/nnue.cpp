@@ -15,7 +15,7 @@ INCBIN(IncbinNnue, incbin_nnue, "net/quantised.bin");
 
 Nnue::Nnue() {
     if (incbin_nnue_size != sizeof(Nnue)) {
-        std::cerr << "petrel: fatal error: invalid embedded NNUE file size: " << incbin_nnue_size << ", expected " << sizeof(Nnue) << " bytes\n";
+        io::cerr << "petrel: fatal error: invalid embedded NNUE file size: " << incbin_nnue_size << ", expected " << sizeof(Nnue) << " bytes\n";
         std::exit(EXIT_FAILURE);
     }
 

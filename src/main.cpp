@@ -1,42 +1,8 @@
 #include <csignal>
 #include "io.hpp"
-#include "Bb.hpp"
-#include "Hyperbola.hpp"
-#include "nnue.hpp"
-#include "PiMask.hpp"
-#include "Score.hpp"
-#include "Tt.hpp"
 #include "Uci.hpp"
 
-/**
-* Startup constant initialization
-*/
-const Nnue nnue;
-constexpr const InBetween inBetween; // 32k 64*64*8, used by constexpr CastlingRules
-constinit const HyperbolaDir hyperbolaDir; // 4k 64*4*16
-constinit const HyperbolaSq hyperbolaSq; // 1k 64*16
-constinit const AttacksFrom attacksFrom; // 3k 6*64*8
-constinit const PiOneMask piOneMask; // 256
-constinit const CastlingRules castlingRules; // 128
-constinit const PieceCountTable pieceCountTable; // 48 6*8
-
-// global TT instance
-Tt The_transpositionTable{64 * 1024 * 1024};
-
-// global Uci instance
-Uci The_uci{std::cout};
-
-void io::error(std::string_view message) {
-    The_uci.error(message);
-}
-
-#ifndef NDEBUG
-void assert_fail(const char* assertion, const char* file, unsigned int line, const char* func) {
-    io::error( std::string("Assertion failed (") + file + ":" + std::to_string(line) + "): " + func + ": " + assertion);
-    std::exit(EXIT_FAILURE); // graceful exit without core dump
-    __builtin_unreachable();
-}
-#endif
+using io::cerr;
 
 namespace { void on_sigint(int) { std::exit(0); } }
 
@@ -46,7 +12,7 @@ int main(int argc, const char* argv[]) {
     // speed tricks
     std::ios_base::sync_with_stdio(false);
     std::cin.tie(nullptr);
-    std::cerr.tie(nullptr);
+    cerr.tie(nullptr);
 
     std::string_view appName{"petrel"};
     if (argc > 0 && argv[0] != nullptr) {
@@ -65,7 +31,7 @@ int main(int argc, const char* argv[]) {
 
         if (option == "--file" || option == "-f") {
             if (++i >= argc) {
-                std::cerr << appName << ": option '" << option << "' requires a filename\n";
+                cerr << appName << ": option '" << option << "' requires a filename\n";
                 return EXIT_FAILURE;
             }
 
@@ -102,14 +68,14 @@ int main(int argc, const char* argv[]) {
             return EXIT_SUCCESS;
         }
 
-        std::cerr << appName << ": unknown option " << option << '\n';
+        cerr << appName << ": unknown option " << option << '\n';
         return EXIT_FAILURE;
     }
 
     if (initFileName != nullptr) {
         std::ifstream initFile{initFileName};
         if (!initFile) {
-            std::cerr << appName << ": error opening config file: " << initFileName << '\n';
+            cerr << appName << ": error opening config file: " << initFileName << '\n';
             return EXIT_FAILURE;
         }
 

@@ -8,6 +8,7 @@
 namespace io {
     using std::ostream;
     using std::istream;
+    using std::cerr;
 
     using char_type = ostream::char_type;
     using czstring = const char_type*;

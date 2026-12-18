@@ -3,13 +3,15 @@
 #include <iostream>
 #include <random>
 #include <iomanip>
-#include <cassert>
 #include <fstream>
 #include <filesystem>
 #include <string>
 #include <algorithm>
 #include <bit>
 #include <array>
+
+using std::cerr;
+using std::cout;
 
 #if defined _WIN32
 #   define BB(number) number##ull
@@ -421,10 +423,10 @@ int main(int, const char** ) {
             if (d < minLo16) { minLo16 = d; }
         }
     }
-    std::cout << std::dec << "2 = " << min << ", ";
-    std::cout << std::dec << "2Lo = " << minLo << ", ";
-    std::cout << std::dec << "2Lo16 = " << minLo16 << ", ";
-    std::cout << std::endl;
+    cout << std::dec << "2 = " << min << ", ";
+    cout << std::dec << "2Lo = " << minLo << ", ";
+    cout << std::dec << "2Lo16 = " << minLo16 << ", ";
+    cout << std::endl;
 
     min = 32;
     minLo = 16;
@@ -448,10 +450,10 @@ int main(int, const char** ) {
             }
         }
     }
-    std::cout << std::dec << "3 = " << min << ", ";
-    std::cout << std::dec << "3Lo = " << minLo << ", ";
-    std::cout << std::dec << "3Lo16 = " << minLo16 << ", ";
-    std::cout << std::endl;
+    cout << std::dec << "3 = " << min << ", ";
+    cout << std::dec << "3Lo = " << minLo << ", ";
+    cout << std::dec << "3Lo16 = " << minLo16 << ", ";
+    cout << std::endl;
 
     min = 32;
     minLo = 16;
@@ -479,10 +481,10 @@ int main(int, const char** ) {
             }
         }
     }
-    std::cout << std::dec << "4 = " << min << ", ";
-    std::cout << std::dec << "4Lo = " << minLo << ", ";
-    std::cout << std::dec << "4Lo16 = " << minLo16 << ", ";
-    std::cout << std::endl;
+    cout << std::dec << "4 = " << min << ", ";
+    cout << std::dec << "4Lo = " << minLo << ", ";
+    cout << std::dec << "4Lo16 = " << minLo16 << ", ";
+    cout << std::endl;
 
     min = 32;
     minLo = 16;
@@ -508,8 +510,8 @@ int main(int, const char** ) {
             }
         }
     }
-    std::cout << std::dec << "5 = " << min << ", ";
-    std::cout << std::dec << "5Lo = " << minLo << ", ";
-    std::cout << std::endl;
+    cout << std::dec << "5 = " << min << ", ";
+    cout << std::dec << "5Lo = " << minLo << ", ";
+    cout << std::endl;
 
 }
