@@ -121,7 +121,6 @@ private:
     void go();
     void stop();
     void ponderhit();
-    void wait() { mainSearchThread.waitNotBusy(); }
     void bench();
     void perft();
 
@@ -131,6 +130,8 @@ private:
     void setHash();
     void setDebugOn();
 
+    bool isInfinite() const { return limits.pondering() || infinite_; }
+    void wait() { mainSearchThread.waitNotBusy(); }
     void swapBestMove(std::string&);
     void outputBestMove();
     void info_bestmove();
@@ -145,7 +146,7 @@ private:
 
 public:
     Uci (ostream&);
-   ~Uci () { stop(); wait(); }
+   ~Uci () { stop(); }
     void processInput(istream&); // process UCI input commands
     void bench(std::string_view goLimits);
     void setAppName(std::string_view appName) { if (!appName.empty()) { appName_ = appName; } }
