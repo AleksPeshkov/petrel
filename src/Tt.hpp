@@ -166,13 +166,14 @@ public:
     std::atomic<node_count_t> writes = 0;
     std::atomic<node_count_t> reads = 0;
     std::atomic<node_count_t> hits = 0;
+    std::atomic<node_count_t> collisions = 0;
 
 private:
     TtAge age_;
 
 public:
     void newGame() { age_ = {}; }
-    void newSearch() { writes = 0; reads = 0; hits = 0; }
+    void newSearch() { writes = 0; reads = 0; hits = 0; collisions = 0; }
 
     constexpr TtAge age() const { return age_; }
     constexpr void nextAge() { age_ = age_.next(); }

@@ -7,29 +7,34 @@ struct TtRecord;
 
 // 8 bytes
 class TtEntry {
-    enum {
-        ShiftDraft = 0,
-        ShiftAge   = ShiftDraft + Ply::bit_width(),
-        ShiftEval  = ShiftAge   + TtAge::bit_width(),
-        ShiftScore = ShiftEval  + Score::bit_width(),
-        ShiftBound = ShiftScore + Score::bit_width(),
-        ShiftMove  = ShiftBound + Bound::bit_width(),
-        ShiftZ     = ShiftMove  + TtMove::bit_width(), // total size of all data fields
-    };
-
     using _t = u64_t;
+
+    enum {
+        ShiftZLow  = 0, // lowest 3 Zobrist check bits, which are not used in bucket addressing (Align = 8 bytes)
+        ShiftDraft = 3, // not used in detection
+        ShiftAge   = ShiftDraft + Ply::bit_width(), // not used in detection
+        ShiftScore = ShiftAge   + TtAge::bit_width(), // weak detection (only mate distance validation)
+        ShiftEval  = ShiftScore + Score::bit_width(), // very strong when inCheck
+        ShiftMove  = ShiftEval  + Eval::bit_width(), // strong collision detection, except CanBeKiller bit
+        ShiftBound = ShiftMove  + TtMove::bit_width(), // 1/4 chance of detection
+        ShiftZHigh = ShiftBound + Bound::bit_width(), // start of upper 12 Zobrist check bits
+    };
+    static_assert(ShiftZHigh <= 64, "TtEntry fields exceed 64 bits");
 
 #ifndef NDEBUG
     union {
         _t v_;
         struct PACKED {
-            Ply::_t   draft_ :Ply::bit_width();
-            TtAge::_t age_   :TtAge::bit_width();
-            Score::_t eval_  :Score::bit_width();
-            Score::_t score_ :Score::bit_width();
-            Bound::_t bound_ :Bound::bit_width();
-            unsigned  zmove_ :TtMove::bit_width();
-            Z::_t z_ : (64 - ShiftZ); // remaining bits
+            Z::_t zlo       : ShiftDraft; // should be 0
+            Ply::_t draft   : Ply::bit_width();
+            TtAge::_t age   : TtAge::bit_width();
+            Score::_t score : Score::bit_width();
+            Eval::_t eval   : Eval::bit_width();
+            Square::_t to   : Square::bit_width();
+            Square::_t from : Square::bit_width();
+            CanBeKiller killer : 1;
+            Bound::_t bound : Bound::bit_width();
+            Z::_t zhi       : (64 - ShiftZHigh); // should be 0
         } u;
     };
     static_assert (sizeof(u) == sizeof(v_));
@@ -37,20 +42,25 @@ class TtEntry {
     _t v_;
 #endif
 
-    static constexpr _t ZMask{ ~::mask<_t>(ShiftZ) };
-    static constexpr _t MoveZMask{ ~::mask<_t>(ShiftMove) };
+    enum : _t {
+        ZEncodeMask = ~::mask<_t>(ShiftScore) | ::mask<_t>(ShiftDraft),
+        ZKeyMask    = ~::mask<_t>(ShiftZHigh) | ::mask<_t>(ShiftDraft),
+        ZBoundMask = Bound(ExactBound).pack<_t>(ShiftBound),
+    };
+
+    constexpr explicit TtEntry(_t v) : v_{v} {}
 
 public:
     constexpr TtEntry () : v_{0} {}
 
-    constexpr TtEntry (Z z,
+    constexpr TtEntry (
         Score _score,
         Bound _bound,
         Ply _draft,
         TtMove _ttMove,
         Eval _staticEval
     ) : v_{
-        (((static_cast<_t>(+_ttMove) << ShiftMove) ^ +z) & MoveZMask)
+          _ttMove.pack<_t>(ShiftMove)
         | _staticEval.pack<_t>(ShiftEval)
         | _score.pack<_t>(ShiftScore)
         | _bound.pack<_t>(ShiftBound)
@@ -62,12 +72,13 @@ public:
         assert (score() == _score);
         assert (bound().is(_bound));
         assert (draft() == _draft);
-        assert (ttMove(z) == _ttMove);
+        assert (ttMove() == _ttMove);
         assert (*staticEval() == *_staticEval);
     }
 
-    constexpr explicit operator bool() const { return v_ != 0; }
-    constexpr bool operator == (Z z) const { return (v_ & ZMask) == (z & ZMask); }
+    //TRICK: check hash key bits and bound().isAny() in one conditional
+    constexpr bool isHit() const { return !(v_ & ZKeyMask) && (v_ & ZBoundMask); }
+    constexpr bool isOk(bool inCheck) const { return inCheck ? staticEval().isNone() : staticEval().hasAny(); }
 
     // replacement weight, the higher the more valuable entry
     constexpr TtAge age() const { return TtAge::unpack(v_, ShiftAge); }
@@ -76,25 +87,27 @@ public:
     constexpr Score score() const { return Score::unpack(v_, ShiftScore); }
     constexpr Bound bound() const { return Bound::unpack(v_, ShiftBound); }
     constexpr Ply draft() const { return Ply::unpack(v_, ShiftDraft); }
-    constexpr TtMove ttMove(Z z) const { return TtMove::unpack(v_ ^ +z, ShiftMove); }
+    constexpr TtMove ttMove() const { return TtMove::unpack(v_, ShiftMove); }
     constexpr Eval staticEval() const { return Eval::unpack(v_, ShiftEval); }
 
-    void refresh(TtEntry* p_ttEntry) {
+    void refresh(TtEntry* p_ttEntry, Z z) {
         auto metaAge = the_ttMeta.age();
         if (!metaAge.is(age())) {
             v_ ^= age().pack<_t>(ShiftAge); // clear previous
             v_ |= metaAge.pack<_t>(ShiftAge); // set new value
-            write(p_ttEntry);
+            write(p_ttEntry, z);
         }
     }
 
-    static TtEntry read(TtEntry* p_ttEntry) {
+    static TtEntry read(TtEntry* p_ttEntry, Z z) {
         ++the_ttMeta.reads;
-        return std::bit_cast<TtEntry>(std::bit_cast<std::atomic<_t>*>(p_ttEntry)->load(std::memory_order_relaxed));
+        _t raw = std::bit_cast<std::atomic<_t>*>(p_ttEntry)->load(std::memory_order_relaxed);
+        return TtEntry{ raw ^ (z & ZEncodeMask) };
     }
 
-    void write(TtEntry* p_ttEntry) const {
-        std::bit_cast<std::atomic<_t>*>(p_ttEntry)->store(this->v_, std::memory_order_relaxed);
+    void write(TtEntry* p_ttEntry, Z z) const {
+        _t raw = this->v_ ^ (z & ZEncodeMask);
+        std::bit_cast<std::atomic<_t>*>(p_ttEntry)->store(raw, std::memory_order_relaxed);
         ++the_ttMeta.writes;
     }
 
@@ -104,13 +117,13 @@ public:
 struct TtRecord { TtEntry ttEntry; TtEntry* p_ttEntry; bool ttHit; };
 constexpr TtRecord TtEntry::probe(TtEntry* p_ttEntry, Z z) {
     // direct entry
-    auto ttEntry = read(p_ttEntry);
-    if (ttEntry == z) { return {ttEntry, p_ttEntry, true}; }
+    auto ttEntry = read(p_ttEntry, z);
+    if (ttEntry.isHit()) { return {ttEntry, p_ttEntry, true}; }
 
     // other entry
     auto p_ttEntry2 = std::bit_cast<TtEntry*>(std::bit_cast<std::uintptr_t>(p_ttEntry) ^ sizeof(TtEntry));
-    auto ttEntry2 = read(p_ttEntry2);
-    if (ttEntry2 == z) { return {ttEntry2, p_ttEntry2, true}; }
+    auto ttEntry2 = read(p_ttEntry2, z);
+    if (ttEntry2.isHit()) { return {ttEntry2, p_ttEntry2, true}; }
 
     // overwrite the only non fresh entry or shallower or direct
     //TRICK: zeroed entry is never fresh
@@ -384,34 +397,62 @@ ReturnStatus Node::search() {
             break;
         }
 
-        if (!ttHit) { break; }
-        if (!ttEntry) [[unlikely]] { break; }
+        if (!ttHit) {
+            if (!inCheck()) { eval = staticEval = evaluate(); }
+            break;
+        }
 
-        if (ttEntry.ttMove(z())) {
-            auto ttMove = ttEntry.ttMove(z());
+        auto ttMove{ ttEntry.ttMove() };
+        if (!ttMove) {
+            if (!ttEntry.bound().is(FailLow)) [[unlikely]] {
+                ++the_ttMeta.collisions;
+                if (!inCheck()) { eval = staticEval = evaluate(); }
+                break;
+            }
+        } else {
             if (!isPossibleMove(ttMove.from(), ttMove.to())) [[unlikely]] {
-                break; // collision detected
+                ++the_ttMeta.collisions;
+                if (!inCheck()) { eval = staticEval = evaluate(); }
+                break;
             }
             bestMove = toMove(ttMove);
         }
 
+        if (!ttEntry.isOk(inCheck())) [[unlikely]] {
+            ++the_ttMeta.collisions;
+            bestMove = {};
+            if (!inCheck()) { eval = staticEval = evaluate(); }
+            break;
+        }
+
         ++the_ttMeta.hits;
+
+        Bound ttBound = ttEntry.bound();
         Score ttScore = ttEntry.score();
-        Bound ttBound = ttEntry.bound(); assert (ttBound);
 
         if (!isPv() && depth <= ttEntry.draft() &&
             ttBound.has(beta <= ttScore ? FailHigh : FailLow) // Exact is both
         ) {
             score = ttScore;
             bound = ttBound;
-            ttEntry.refresh(p_ttEntry);
+            ttEntry.refresh(p_ttEntry, z());
             assertOk();
             return ReturnStatus::Continue;
         }
 
-        if (!inCheck() && ttEntry.staticEval().hasAny()) [[likely]] {
-            staticEval = ttEntry.staticEval(); // reuse saved staticEval
-            //assert (staticEval.isEval()); assert (staticEval == evaluate()); // undetected collision
+        if (!inCheck()) {
+            Eval ttEval = ttEntry.staticEval();
+            if (deepNode) {
+                staticEval = evaluate();
+                if (staticEval != ttEval) [[unlikely]] {
+                    ++the_ttMeta.collisions;
+                    bestMove = {};
+                    if (!inCheck()) { eval = staticEval = evaluate(); }
+                    break;
+                }
+            } else {
+                staticEval = ttEval; // reuse saved staticEval
+            }
 
             if (ttScore.isEval() && ttBound.has(staticEval <= ttScore ? FailHigh : FailLow) // Exact is both
             ) {
@@ -422,7 +463,6 @@ ReturnStatus Node::search() {
         }
     } while(false);
 
-    if (staticEval.isNone() && !inCheck()) { eval = staticEval = evaluate(); }
     assert ((inCheck() && staticEval.isNone()) || (!inCheck() && staticEval.hasAny()));
     assert (!bestMove || isPossibleMove(bestMove));
 
@@ -856,7 +896,7 @@ void Node::saveNode() {
     assert (!bestMove || isPseudoLegal(bestMove));
     assert ((inCheck() && staticEval.isNone()) || (!inCheck() && staticEval.hasAny() /*&& staticEval == evaluate()*/));
 
-    TtEntry{ z(), score, bound, depth, bestMove.ttMove(), staticEval }.write(p_ttEntry);
+    TtEntry{ score, bound, depth, bestMove.ttMove(), staticEval }.write(p_ttEntry, z());
 }
 
 void Node::saveHistory() {
@@ -985,7 +1025,7 @@ void Node::setPosition(const PositionMoves& pos) {
     auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(z()), z());
     if (!ttHit) { return; }
 
-    auto ttMove{ ttEntry.ttMove(z()) };
+    auto ttMove{ ttEntry.ttMove() };
     if (!ttMove) { return; }
     if (!isPossibleMove(ttMove.from(), ttMove.to())) [[unlikely]] { return; }
 
