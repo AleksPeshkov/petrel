@@ -1439,6 +1439,8 @@ void Uci::bench() {
 }
 
 void Uci::bench(std::string_view goLimits) {
+    auto benchStart{ ::timeNow() };
+
     if (goLimits.empty()) {
 #ifndef NDEBUG
         goLimits = "depth 9 nodes 100000"; // default for slow debug build
@@ -1467,6 +1469,7 @@ void Uci::bench(std::string_view goLimits) {
     node_count_t ttWrites{0};
     node_count_t ttReads{0};
     node_count_t ttHits{0};
+    node_count_t ttCollisions{0};
 
     node_count_t benchNodes{0};
     TimeInterval benchTime{};
@@ -1502,6 +1505,7 @@ void Uci::bench(std::string_view goLimits) {
             ttWrites += the_ttMeta.writes;
             ttReads += the_ttMeta.reads;
             ttHits += the_ttMeta.hits;
+            ttCollisions += the_ttMeta.collisions;
         }
 
         info_bestmove();
@@ -1509,10 +1513,19 @@ void Uci::bench(std::string_view goLimits) {
 
     if (benchTime > TimeInterval{}) {
         auto benchMicroseconds{ static_cast<unsigned long>(std::chrono::duration_cast<std::chrono::microseconds>(benchTime).count()) };
+        auto overheadMicroseconds{ static_cast<unsigned long>(std::chrono::duration_cast<std::chrono::microseconds>(::elapsedSince(benchStart) - benchTime).count()) };
 
         Output ob;
         ob << '\n'
-            << Mega{ttWrites} << " tt-writes, " << Mega{ttReads} << " tt-reads, "  << Mega{ttHits} << " tt-hits\n"
-            << Mega{benchNodes} << " nodes " << Mega{(benchMicroseconds)} << " usec " << Mega{::nps(benchNodes, benchTime)} << " nps";
+            << Mega{ttWrites} << " tt-writes, "
+            << Mega{ttReads} << " tt-reads, "
+            << Mega{ttHits} << " tt-hits, "
+            << Mega{ttCollisions} << " tt-collisions\n"
+
+            << Mega{benchNodes} << " nodes "
+            << Mega{(benchMicroseconds)} << " usec "
+            << Mega{::nps(benchNodes, benchTime)} << " nps"
+            << " (" << Mega{overheadMicroseconds} << " usec overhead)"
+        ;
     }
 }
