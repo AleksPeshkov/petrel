@@ -260,39 +260,61 @@ ReturnStatus Node::search() {
             break;
         }
 
-        if (!ttHit) { break; }
-        if (ttEntry.isNone()) [[unlikely]] { break; }
+        if (!ttHit) {
+            if (!inCheck()) { cEval = eval = evaluate(); }
+            break;
+        }
 
-        if (ttEntry.ttMove(z()).isAny()) {
-            auto ttMove = ttEntry.ttMove(z());
+        auto ttMove = ttEntry.ttMove();
+        if (ttMove.isNone()) {
+            if (!ttEntry.bound().is(FailLow)) [[unlikely]] {
+                ++the_ttMeta.collisions;
+                if (!inCheck()) { cEval = eval = evaluate(); }
+                break;
+            }
+        } else {
             if (!isPossibleMove(ttMove.from(), ttMove.to())) [[unlikely]] {
-                break; // collision detected
+                ++the_ttMeta.collisions;
+                if (!inCheck()) { cEval = eval = evaluate(); }
+                break;
             }
             bestMove = toMove(ttMove);
         }
 
-        Score ttScore = ttEntry.score(ply);
-        if (ttScore.isNone()) [[unlikely]] {
-            //io::error("prevented TT collision due invalid mate score");
+        if (!ttEntry.isOk(inCheck())) [[unlikely]] {
+            ++the_ttMeta.collisions;
             bestMove = {};
+            if (!inCheck()) { cEval = eval = evaluate(); }
             break;
         }
 
         ++the_ttMeta.hits;
-        Bound ttBound = ttEntry.bound(); assert (ttBound.isAny());
+
+        Bound ttBound = ttEntry.bound();
+        Score ttScore = ttEntry.score(ply);
 
         if (!isPv() && depth <= ttEntry.draft() &&
             ttBound.has(beta <= ttScore ? FailHigh : FailLow) // Exact is both
         ) {
             score = ttScore;
             bound = ttBound;
-            ttEntry.refresh(p_ttEntry);
+            ttEntry.refresh(p_ttEntry, z());
             return ReturnStatus::Continue;
         }
 
-        if (!inCheck() && ttEntry.eval().isAny()) [[likely]] {
-            eval = ttEntry.eval(); // reuse saved eval
-            //assert (eval.isEval()); assert (eval == evaluate()); // undetected collision
+        if (!inCheck()) {
+            Eval ttEval = ttEntry.eval();
+            if (deepNode) {
+                eval = evaluate();
+                if (eval != ttEval) [[unlikely]] {
+                    ++the_ttMeta.collisions;
+                    bestMove = {};
+                    if (!inCheck()) { cEval = eval = evaluate(); }
+                    break;
+                }
+            } else {
+                eval = ttEval; // reuse saved eval
+            }
 
             if (ttScore.isEval() && ttBound.has(eval <= Eval{ttScore} ? FailHigh : FailLow) // Exact is both
             ) {
@@ -303,7 +325,6 @@ ReturnStatus Node::search() {
         }
     } while(false);
 
-    if (eval.isNone() && !inCheck()) { cEval = eval = evaluate(); }
     assert ((inCheck() && eval.isNone()) || (!inCheck() && eval.isAny()));
     assert (bestMove.isNone() || isPossibleMove(bestMove));
 
@@ -707,7 +728,7 @@ void Node::saveNode() {
     assert ((inCheck() && eval.isNone()) || (!inCheck() && eval.isAny() /*&& eval == evaluate()*/));
     assert (score.isOk(ply));
 
-    TtEntry{ z(), eval, score, ply, bound, depth, bestMove.ttMove() }.write(p_ttEntry);
+    TtEntry{ eval, score, ply, bound, depth, bestMove.ttMove() }.write(p_ttEntry, z());
 }
 
 void Node::saveHistory() {
@@ -811,9 +832,10 @@ void Node::setPosition(const PositionMoves& pos) {
     auto [ttEntry, p, ttHit] = TtEntry::probe(the_tt.addr<TtEntry>(z()), z());
     if (!ttHit) { return; }
 
-    auto ttMove = ttEntry.ttMove(z());
+    auto ttMove = ttEntry.ttMove();
     if (ttMove.isNone()) { return; }
     if (!isPossibleMove(ttMove.from(), ttMove.to())) [[unlikely]] { return; }
+    if (!ttEntry.isOk(inCheck())) [[unlikely]] { return; }
 
     pv.newGame(toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score(0_ply) : Score{});
 }
