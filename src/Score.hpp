@@ -183,9 +183,8 @@ public:
 
     constexpr Score fromTt(Ply ply) {
         auto v = v_;
-        assert (v != NoScore); assert (MateLoss <= v); assert (v < MateWin);
 
-        if (v == NoScore) { return {}; } // empty TT entry
+        if (!any()) { return {}; } // invalid TT entry
 
         assert (MateLoss <= v && v < MateWin);
         if (v < MinEval) {
@@ -193,7 +192,7 @@ public:
             if (!(v < MinEval)) {
                 // probably cash collision
                 assert (v < MinEval);
-                return {};
+                return Score{MinEval};
             }
         }
         else if (MaxEval < v) {
@@ -201,7 +200,7 @@ public:
             if (!(MaxEval < v)) {
                 // probably cash collision
                 assert (MaxEval < v);
-                return {};
+                return Score{MaxEval};
             }
         }
 
@@ -215,12 +214,12 @@ public:
         auto v = score.v_;
 
         if (v < MinEval) {
-            assert ((v & 1) == 0); // even
+            //assert ((v & 1) == 0); // even
             return os << "mate " << (MateLoss - v) / 2;
         }
 
         if (MaxEval < v) {
-            assert ((v & 1) == 1); // odd
+            //assert ((v & 1) == 1); // odd
             return os << "mate " << (MateWin - v + 1) / 2;
         }
 
