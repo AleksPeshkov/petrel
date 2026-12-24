@@ -146,7 +146,8 @@ public:
         return Score{v};
     }
 
-    constexpr Score fromTt(Ply ply) const {
+    // rebase ply relative mate distance to search root
+    constexpr Score fromPly(Ply ply) const {
         auto v = v_;
 
         if (!isAny()) { return {}; } // invalid TT entry

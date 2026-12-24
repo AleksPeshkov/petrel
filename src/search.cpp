@@ -283,7 +283,7 @@ ReturnStatus Node::search() {
             bestMove = toMove(ttMove);
         }
 
-        Score ttScore = ttEntry.score().fromTt(ply);
+        Score ttScore = ttEntry.score().fromPly(ply);
         if (ttScore.isNone()) [[unlikely]] {
             //io::error("prevented TT collision due invalid mate score");
             bestMove = {};
