@@ -1226,7 +1226,7 @@ void Uci::setPositionMoves() {
         if (ttMove.isNone()) { break; }
         if (!position_.isPossibleMove(ttMove.from(), ttMove.to())) { break; }
 
-        pv.set(position_.toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score(0_ply) : Score{});
+        pv.set(position_.toMove(ttMove), ttEntry.bound().is(ExactBound) ? ttEntry.score() : Score{});
         return;
     } while (false);
 
@@ -1244,7 +1244,6 @@ void Uci::savePv() {
     auto* pvMoves = pv.moves();
 
     for (Move move; (move = *pvMoves++).isAny();) {
-        assert (score.isOk(ply));
         assert (pos.isPseudoLegal(move));
 
         pos.generateMoves();
@@ -1252,10 +1251,10 @@ void Uci::savePv() {
         auto eval = pos.inCheck() ? Eval{} : pos.evaluate();
 
         auto tt = the_tt.addr<TtEntry>(pos.z());
-        TtEntry{ pos.z(), ply, score, ExactBound, depth, move.ttMove(), eval }.write(tt);
+        TtEntry{ pos.z(), score, ExactBound, depth, move.ttMove(), eval }.write(tt);
 
         pos.makeMove(move.from(), move.to());
-        score = -score;
+        score = score.toChild();
         depth -= 1_ply;
         ply += 1_ply;
     }

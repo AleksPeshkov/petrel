@@ -16,8 +16,8 @@ protected:
     Eval eval; // static evaluation of the current position
     Eval cEval; // corrected static evaluation of the current position
     Score score; // best score found, alpha <= score < beta
-    Score alpha{MateLoss}; // alpha-beta window lower margin
-    Score beta{MateWin}; // alpha-beta window upper margin
+    Score alpha{MatedLoss}; // alpha-beta window lower margin
+    Score beta{PlusInfinity}; // alpha-beta window upper margin
     Bound bound{FailLow}; // default FailLow, until Exact or FailHigh move will be found later
 
     Move currentMove; // last move made from *this into *child
@@ -89,7 +89,7 @@ protected:
 public:
     constexpr Node() = default;
     constexpr explicit Node (Ply _ply) : ply{_ply} {}
-    ReturnStatus searchRoot(const PositionMoves&);
+    void searchRoot(const PositionMoves&);
 };
 
 #endif

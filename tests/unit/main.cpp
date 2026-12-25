@@ -2,6 +2,7 @@
 #include "TestHyperbola.hpp"
 #include "TestHistoryMoves.hpp"
 #include "TestRepetitions.hpp"
+#include "TestMateScore.hpp"
 
 int main() {
     try {
@@ -9,6 +10,7 @@ int main() {
         TestHyperbola::test();
         TestHistoryMoves::test();
         TestRepetitions::test();
+        TestMateScore::test();
 
         std::cerr << "✅ All tests passed!\n";
         return 0;
