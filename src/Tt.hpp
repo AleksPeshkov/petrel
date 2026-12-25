@@ -220,7 +220,6 @@ public:
     constexpr TtEntry () : v_{0} {}
 
     constexpr TtEntry (Z z,
-        Ply ply,
         Score _score,
         Bound _bound,
         Ply _draft,
@@ -229,14 +228,14 @@ public:
     ) : v_{
         (((static_cast<_t>(+_ttMove) << ShiftMove) ^ +z) & MoveZMask)
         | _staticEval.pack<_t>(ShiftEval)
-        | _score.tt(ply).pack<_t>(ShiftScore)
+        | _score.pack<_t>(ShiftScore)
         | _bound.pack<_t>(ShiftBound)
         | _draft.pack<_t>(ShiftDraft)
         | the_ttMeta.age().pack<_t>(ShiftAge)
     } {
         static_assert (sizeof(TtEntry) == sizeof(u64_t));
         assert (the_ttMeta.age().is(age()));
-        assert (score(ply) == _score);
+        assert (score() == _score);
         assert (bound().is(_bound));
         assert (draft() == _draft);
         assert (ttMove(z) == _ttMove);
@@ -250,7 +249,7 @@ public:
     constexpr TtAge age() const { return TtAge::unpack(v_, ShiftAge); }
     constexpr int weight() const { return (the_ttMeta.age().isFresh(age()) << Ply::bit_width()) | +draft(); }
 
-    constexpr Score score(Ply ply) const { return Score::unpack(v_, ShiftScore).fromTt(ply); }
+    constexpr Score score() const { return Score::unpack(v_, ShiftScore); }
     constexpr Bound bound() const { return Bound::unpack(v_, ShiftBound); }
     constexpr Ply draft() const { return Ply::unpack(v_, ShiftDraft); }
     constexpr TtMove ttMove(Z z) const { return TtMove::unpack(v_ ^ +z, ShiftMove); }

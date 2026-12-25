@@ -92,30 +92,39 @@ void Node::clearNode() {
     assert (hasParent());
     pvPly = parent().isPv() ? ply : parent().pvPly;
     pvIndex = PrincipalVariation::Index{+parent().pvIndex + 1};
-    alpha = -parent().beta;
-    beta = -parent().alpha;
+    beta = parent().alpha.toBeta();
+    assert (parent().beta.toAlpha() <= beta.minus1());
+    alpha = isPv() ? parent().beta.toAlpha() : beta.minus1();
     killers[0] = hasGrandParent() ? grandParent().killers[0] : Move{};
     killers[1] = {};
 }
 
 void Node::assertOk() const {
+    assert (alpha.hasAny());
+    assert (beta.hasAny());
     assert (alpha < beta);
+    assert (isPv() || alpha == beta.minus1());
+    assert (!isPv() || alpha <= beta.minus1());
+    assert (!currentMove || isPseudoLegal(currentMove));
+    assert (!bestMove || isPseudoLegal(bestMove));
+    assert (pvPly <= ply);
+
+    assert (bound);
     if (score.hasAny()) {
-        assert (score < beta || bound.has(FailHigh));
-        assert (alpha <= score || bound.has(FailLow));
+        assert (!(score < alpha) || bound.has(FailLow));
+        assert (!(beta <= score) || bound.has(FailHigh));
     }
-    assert (MateLoss <= alpha);
-    assert (beta <= MateWin);
 }
 
 ReturnStatus Node::negamax(Ply R) {
-    child().depth = depth - R; //TRICK: Ply >= 0
-    /* assert (child().depth >= 0); */
+    assertOk();
+    child().depth = depth - R; //TRICK: saturation math >= 0
     child().generateMoves();
     RETURN_IF_STOP (child().search());
+    child().assertOk();
     assertOk();
 
-    auto childScore = -child().score;
+    auto childScore = child().score.toParent();
 
     if (childScore <= alpha) {
         if (score.isNone() || score < childScore) {
@@ -130,11 +139,12 @@ ReturnStatus Node::negamax(Ply R) {
         if (currentMove && childR >= 2_ply) {
             if (child().isPv()) {
                 // rare case (the first move from PV with reduced depth)
-                child().alpha = -beta;
-                assert (child().beta == -alpha);
+                child().alpha = beta.toAlpha();
+                assert (child().beta == alpha.toBeta());
             } else {
                 assert (child().alpha == child().beta.minus1());
             }
+            child().assertOk();
             return negamax();
         }
 
@@ -147,6 +157,7 @@ ReturnStatus Node::negamax(Ply R) {
                 bestMove = currentMove;
                 saveHistory();
             }
+            assertOk();
             return ReturnStatus::Cutoff;
         }
 
@@ -158,8 +169,8 @@ ReturnStatus Node::negamax(Ply R) {
         if (!child().isPv()) {
             child().pvPly = child().ply;
             assert (child().isPv());
-            child().alpha = -beta;
-            assert (child().beta == -alpha);
+            child().alpha = beta.toAlpha();
+            assert (child().beta == alpha.toBeta());
             // Principal Variation Search (PVS) research with full window and full depth
             return negamax();
         }
@@ -183,14 +194,20 @@ ReturnStatus Node::negamax(Ply R) {
         }
 
         alpha = childScore;
-        child().beta = -alpha;
+        assert (alpha < beta);
+        if (MateIn1 <= alpha) {
+            saveHistory();
+            return ReturnStatus::Cutoff;
+        }
+        child().beta = alpha.toBeta();
     }
 
     // set zero window for the next sibling move search
     child().alpha = child().beta.minus1(); // can be either 1 centipawn or 1 mate distance ply
     child().pvPly = pvPly;
 
-    assert (child().beta == -alpha);
+    assert (child().beta == alpha.toBeta());
+    child().assertOk();
     return ReturnStatus::Continue;
 }
 
@@ -202,13 +219,12 @@ ReturnStatus Node::search() {
     bound = FailLow;
     currentMove = {};
     bestMove = {};
-    assertOk();
 
     if (!isRoot()) {
         if (inCheck()) {
             if (movesTotal() == 0) {
                 // checkmate
-                score = Score::mateLoss(ply);
+                score = MatedLoss;
                 bound = ExactBound;
                 assert (!currentMove);
                 return ReturnStatus::Continue;
@@ -238,22 +254,15 @@ ReturnStatus Node::search() {
         }
 
         // mate-distance pruning
-        if (auto mateLoss = Score::mateLoss(ply); alpha < mateLoss) {
-            if (beta <= mateLoss) {
-                score = mateLoss;
-                bound = FailHigh;
-                assert (!currentMove);
-                return ReturnStatus::Continue;
-            }
-            alpha = mateLoss;
-        }
-        if (auto mateWin = Score::mateWin(ply + 1_ply); mateWin <= alpha) {
-            score = mateWin;
+        if (MateIn1 <= alpha) {
+            score = alpha;
             bound = FailLow;
             assert (!currentMove);
             return ReturnStatus::Continue;
         }
     }
+
+    assertOk();
 
     // lookup Transposition Table
     do {
@@ -276,14 +285,8 @@ ReturnStatus Node::search() {
             bestMove = toMove(ttMove);
         }
 
-        Score ttScore = ttEntry.score(ply);
-        if (ttScore.isNone()) [[unlikely]] {
-            //io::error("prevented TT collision due invalid mate score");
-            bestMove = {};
-            break;
-        }
-
         ++the_ttMeta.hits;
+        Score ttScore = ttEntry.score();
         Bound ttBound = ttEntry.bound(); assert (ttBound);
 
         if (!isPv() && depth <= ttEntry.draft() &&
@@ -522,7 +525,6 @@ ReturnStatus Node::search() {
         assert (bound.is(FailLow));
         assert (!bestMove || isPseudoLegal(bestMove));
         assert (depth.hasAny());
-        assert (score.isOk(ply));
         saveNode();
     }
     return ReturnStatus::Continue;
@@ -595,11 +597,11 @@ ReturnStatus Node::quiescence() {
     if (alpha < score) {
         alpha = score;
         bound = ExactBound;
-        child().beta = -alpha;
+        child().beta = alpha.toBeta();
     }
 
-    assert (child().alpha == -beta);
-    assert (child().beta == -alpha);
+    assert (child().alpha == (child().isPv() ? beta.toAlpha() : child().beta.minus1()));
+    assert (child().beta == alpha.toBeta());
 
     if (bestMove && bestMove.canBeKiller() == CanBeKiller::No) {
         RETURN_CUTOFF (searchMove(bestMove));
@@ -725,9 +727,8 @@ constexpr Move Node::followupMove() const {
 void Node::saveNode() {
     assert (!bestMove || isPseudoLegal(bestMove));
     assert ((inCheck() && staticEval.isNone()) || (!inCheck() && staticEval.hasAny() /*&& staticEval == evaluate()*/));
-    assert (score.isOk(ply));
 
-    TtEntry{ z(), ply, score, bound, depth, bestMove.ttMove(), staticEval }.write(tt);
+    TtEntry{ z(), score, bound, depth, bestMove.ttMove(), staticEval }.write(tt);
 }
 
 void Node::saveHistory() {
@@ -825,20 +826,22 @@ bool Node::isRepetition() const {
     );
 }
 
-ReturnStatus Node::searchRoot(const PositionMoves& pos) {
+void Node::searchRoot(const PositionMoves& pos) {
     static_cast<PositionMoves&>(*this) = pos;
     killers = {};
 
     for (depth = 1_ply; depth.isOk(); ++depth) {
         tt = the_tt.prefetch<TtEntry>(z());
-        alpha = MateLoss;
-        beta = MateWin;
+        alpha = MatedLoss;
+        beta = PlusInfinity;
 
-        RETURN_IF_STOP (search());
+        auto status = search();
+        if (status == ReturnStatus::Stop) { return; } // aborted search
         the_uci.pv.set(depth); // iteration fully completed
 
-        RETURN_IF_STOP (the_uci.limits.iterationDeadlineReached());
-        if (depth >= the_uci.limits.maxDepth()) { return ReturnStatus::Continue; }
+        if (status == ReturnStatus::Cutoff) { return; }
+        if (the_uci.limits.iterationDeadlineReached() == ReturnStatus::Stop) { return; }
+        if (depth >= the_uci.limits.maxDepth()) { return; }
 
         the_uci.info_pv();
         setMoves(the_uci.rootMoves()); // refresh moves for next iteration
@@ -847,6 +850,4 @@ ReturnStatus Node::searchRoot(const PositionMoves& pos) {
         // refresh PV in TT in case it was overwritten
         if (the_uci.limits.getNodes() > 1'000000) { the_uci.savePv(); }
     }
-
-    return ReturnStatus::Continue;
 }
