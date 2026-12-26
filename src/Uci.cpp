@@ -1337,31 +1337,6 @@ void Uci::setPositionMoves() {
     pv.newSearch(position_.firstRootMove()); // some legal move in worst case
 }
 
-void Uci::savePv() {
-    // clone position
-    PositionMoves pos{position_};
-
-    Ply   depth = pv.depth();
-    Score score = pv.score();
-    auto pvSize = pv.size();
-
-    for (Ply ply; ply < pvSize; ++ply) {
-        auto move = pv.move(ply);
-        assert (pos.isPseudoLegal(move));
-
-        pos.generateMoves();
-        assert (pos.isPossibleMove(move));
-        auto staticEval = pos.inCheck() ? Eval{} : pos.evaluate();
-
-        auto p_ttEntry = the_tt.addr<TtEntry>(pos.z());
-        TtEntry{ pos.z(), score, ExactBound, depth, move.ttMove(), staticEval }.write(p_ttEntry);
-
-        pos.makeMove(move.from(), move.to());
-        score = score.toChild();
-        depth -= 1_ply;
-    }
-}
-
 void Uci::go() {
     newSearch();
 
