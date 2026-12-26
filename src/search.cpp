@@ -100,8 +100,8 @@ void Node::clearNode() {
 void Node::assertOk() const {
     assert (alpha < beta);
     if (score.any()) {
-        assert (score < beta || bound.is(FailHigh));
-        assert (alpha <= score || bound.is(FailLow));
+        assert (score < beta || bound.has(FailHigh));
+        assert (alpha <= score || bound.has(FailLow));
     }
     assert (Score{MateLoss} <= alpha);
     assert (beta <= Score{MateWin});
@@ -119,6 +119,7 @@ ReturnStatus Node::negamax(Ply R) {
     if (childScore <= alpha) {
         if (score.none() || score < childScore) {
             score = childScore;
+            assert (bound.is(FailLow));
         }
     } else {
         // do not use R param as actual reduction can differ
@@ -138,7 +139,8 @@ ReturnStatus Node::negamax(Ply R) {
 
         if (beta <= childScore) {
             score = childScore;
-            bound = FailHigh;
+            bound = ~child().bound;
+            assert (bound.has(FailHigh));
             // currentMove.none() after NMP
             if (currentMove.any()) {
                 bestMove = currentMove;
@@ -161,6 +163,7 @@ ReturnStatus Node::negamax(Ply R) {
             return negamax();
         }
 
+        assert (child().bound.is(ExactBound));
         score = childScore;
         bound = ExactBound;
         assert (currentMove.any()); // null move in PV is not allowed
@@ -205,6 +208,7 @@ ReturnStatus Node::search() {
             if (movesTotal() == 0) {
                 // checkmate
                 score = Score::mateLoss(ply);
+                bound = ExactBound;
                 assert (currentMove.none());
                 return ReturnStatus::Continue;
             } else if (depth <= 3_ply && movesTotal() == 1) {
@@ -219,6 +223,7 @@ ReturnStatus Node::search() {
                 // stalemate
                 assert (!inCheck());
                 score = Score{DrawScore};
+                bound = ExactBound;
                 assert (currentMove.none());
                 return ReturnStatus::Continue;
             }
@@ -226,16 +231,26 @@ ReturnStatus Node::search() {
 
         if (isRepetition() || rule50().isDraw() || isDrawMaterial()) {
             score = Score{DrawScore};
+            bound = ExactBound;
             assert (currentMove.none());
             return ReturnStatus::Continue;
         }
 
         // mate-distance pruning
-        alpha = std::max(alpha, Score::mateLoss(ply));
-        if (!(alpha < std::min(beta, Score::mateWin(ply + 1_ply)))) {
-            score = alpha;
+        if (auto mateLoss = Score::mateLoss(ply); alpha < mateLoss) {
+            if (beta <= mateLoss) {
+                score = mateLoss;
+                bound = FailHigh;
+                assert (currentMove.none());
+                return ReturnStatus::Continue;
+            }
+            alpha = mateLoss;
+        }
+        if (auto mateWin = Score::mateWin(ply + 1_ply); mateWin <= alpha) {
+            score = mateWin;
+            bound = FailLow;
             assert (currentMove.none());
-            return ReturnStatus::Cutoff;
+            return ReturnStatus::Continue;
         }
     }
 
@@ -278,7 +293,8 @@ ReturnStatus Node::search() {
             score = ttScore;
             bound = ttBound;
             ttEntry.refreshAge(tt);
-            return ReturnStatus::Cutoff;
+            assertOk();
+            return ReturnStatus::Continue;
         }
 
         if (!inCheck() && ttEntry.eval().any()) [[likely]] {
@@ -303,7 +319,8 @@ ReturnStatus Node::search() {
 
     if (ply == MaxPly) {
         // no room to search deeper
-        score = inCheck() ? Score::mateLoss(ply) : cEval;
+        score = inCheck() ? Score{DrawScore} : cEval;
+        bound = beta <= score ? FailHigh : alpha < score ? ExactBound : FailLow;
         assert (currentMove.none());
         return ReturnStatus::Continue;
     }
@@ -326,8 +343,9 @@ ReturnStatus Node::search() {
             if (Score{MinEval} <= beta && beta <= cEval-delta) {
                 // Static Null Move Pruning (Reverse Futility Pruning)
                 score = cEval;
+                bound = FailHigh;
                 assert (currentMove.none());
-                return ReturnStatus::Cutoff;
+                return ReturnStatus::Continue;
             } else {
                 delta = (depth == 1_ply) ? 50_cp : (depth == 2_ply) ? 250_cp : 350_cp;
                 if (cEval+delta < alpha && alpha <= Score{MaxEval}) {
@@ -575,11 +593,13 @@ ReturnStatus Node::quiescence() {
     // stand pat
     score = cEval;
     if (beta <= score) {
+        bound = FailHigh;
         assert (currentMove.none());
-        return ReturnStatus::Cutoff;
+        return ReturnStatus::Continue;
     }
     if (alpha < score) {
         alpha = score;
+        bound = ExactBound;
         child().beta = -alpha;
     }
 
