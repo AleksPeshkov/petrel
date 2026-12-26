@@ -128,6 +128,6 @@ fn main() {
             l1w.matmul( qm.concat(qo).sqrrelu() )
         });
 
-    trainer.load_from_checkpoint("checkpoints/e240-240/");
+    trainer.load_from_checkpoint("checkpoints/f360-360/");
     trainer.save_to_checkpoint("quantised/");
 }

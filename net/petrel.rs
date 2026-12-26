@@ -224,12 +224,12 @@ fn main() {
     const MW1: f32 = 32767.0 / QW1; // 1.279960938
     trainer.optimiser.set_params_for_weight("l0xw", AdamWParams{ decay: 0.002, beta1: 0.9, beta2: 0.9999, min_weight: -4.0, max_weight: 4.0 });
     trainer.optimiser.set_params_for_weight("l0yw", AdamWParams{ decay: 0.002, beta1: 0.9, beta2: 0.9999, min_weight: -4.0, max_weight: 4.0 });
-    trainer.optimiser.set_params_for_weight("l1w",  AdamWParams{ decay: 0.015, beta1: 0.9, beta2: 0.9999, min_weight: -MW1, max_weight: MW1 });
+    trainer.optimiser.set_params_for_weight("l1w",  AdamWParams{ decay: 0.01,  beta1: 0.9, beta2: 0.9999, min_weight: -MW1, max_weight: MW1 });
 
     let cos_start_sb = 1;
-    let cos_initial_lr: f64 = 8e-4;
-    let exp_final_sb = 241;
-    let exp_final_lr: f64 = 1e-5;
+    let cos_initial_lr: f64 = 4e-4;
+    let exp_final_sb = 361;
+    let exp_final_lr: f64 = 4e-6;
 
     let exp_initial_lr = cos_initial_lr * 0.5;
     let num_halvings = (exp_initial_lr / exp_final_lr).log2();
@@ -250,7 +250,7 @@ fn main() {
     );
 
     let cos_schedule = TrainingSchedule {
-        net_id: "e240".to_string(),
+        net_id: "f360".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps{ batch_size, batches_per_superbatch, start_superbatch: cos_start_sb, end_superbatch: exp_start_sb - 1 },
         wdl_scheduler: wdl::ConstantWDL{ value: 0.0 },
@@ -260,7 +260,7 @@ fn main() {
     trainer.run(&cos_schedule, &settings, &data_loader);
 
     let exp_schedule = TrainingSchedule {
-        net_id: "e240".to_string(),
+        net_id: "f360".to_string(),
         eval_scale: data_set_eval_scale,
         steps: TrainingSteps{ batch_size, batches_per_superbatch, start_superbatch: exp_start_sb, end_superbatch: exp_final_sb - 1 },
         wdl_scheduler: wdl::RangedLinearDecayWDL{ initial_wdl: 0.0, final_wdl: 0.10, start_superbatch: exp_start_sb, end_superbatch: exp_final_sb - 1 },
