@@ -136,6 +136,19 @@ public:
         return static_cast<_t>(-v_ - (MateDeepest < v_));
     }
 
+    // Shift ancestor score down along the PV by `ply` half-moves
+    constexpr Score toChild(Ply ply) const {
+        if (isNone()) { return {}; }
+        assert (isAny());
+        if (!isMate()) { return static_cast<_t>((+ply & 1) ? -v_ : v_); }
+
+        Score score{*this};
+        for (int i = 0; i < +ply; ++i) {
+            score = score.toChild();
+        }
+        return score;
+    }
+
     friend ostream& operator << (ostream& os, Score score) {
         assert (score.isOk());
         if (score.isNone()) { return os; }

@@ -106,6 +106,7 @@ void Node::assertOk() const {
     assert (currentMove.isNone() || isPseudoLegal(currentMove));
     assert (bestMove.isNone() || isPseudoLegal(bestMove));
     assert (pvPly <= ply);
+    assert (!the_uci.pv.isFollowing() || isPv());
 
     assert (bound.isAny());
     if (score.isAny()) {
@@ -277,7 +278,17 @@ ReturnStatus Node::search() {
         assert (bestMove.isNone());
 
         auto [ttEntry, p, ttHit] = TtEntry::probe(p_ttEntry, z());
-        p_ttEntry = p; // pointer where to write after completed search
+        p_ttEntry = p; // pointer where to write current node
+
+        if (the_uci.pv.isFollowing()) {
+            bestMove = the_uci.pv.followMove(ply);
+            assert (isPv());
+            assert (isPossibleMove(bestMove));
+            assert (isRoot() || parent().currentMove == the_uci.pv.move(parent().ply));
+
+            if (!inCheck()) { cEval = eval = evaluate(); }
+            break;
+        }
 
         if (!ttHit) { break; }
         if (ttEntry.isNone()) [[unlikely]] { break; }
@@ -367,6 +378,7 @@ ReturnStatus Node::search() {
     if (bestMove.isAny()) {
         RETURN_CUTOFF (searchMove(bestMove));
     }
+    assert (!the_uci.pv.isFollowing());
 
     if (isRoot()) {
         for (auto move : the_uci.rootBestMoves) {
@@ -579,6 +591,16 @@ ReturnStatus Node::goodNonCaptures(Pi pi, Bb bbMoves, Ply R) {
 ReturnStatus Node::quiescence() {
     assertOk();
     assert (!inCheck());
+
+    // PV stand pat
+    if (the_uci.pv.isFollowing()) {
+        the_uci.pv.stopFollowing();
+        score = the_uci.pv.score(ply);
+        bound = ExactBound;
+        assert (currentMove.isNone());
+        return ReturnStatus::Continue;
+    }
+    assert (!the_uci.pv.isFollowing());
 
     // stand pat
     score = cEval;
@@ -814,6 +836,7 @@ void Node::searchRoot(const PositionMoves& pos) {
         alpha = MatedLoss;
         beta = PlusInfinity;
 
+        the_uci.pv.newIteration();
         auto status = search();
         if (status == ReturnStatus::Stop) { return; } // aborted search
         the_uci.pv.set(depth); // iteration fully completed

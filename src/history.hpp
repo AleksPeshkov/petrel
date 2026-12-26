@@ -137,6 +137,7 @@ class CACHE_ALIGN PrincipalVariation {
 
     Ply depth_; // latest iteration PV depth
     Score score_; // latest iteration PV root score
+    bool isFollowing_{false}; // follow previous PV at the beginning of each iteration
 
     Ply horizonPly_; // last allocated ply (0..63); pvIndex_[horizonPly_] points to first unallocated move
     array<PvIndex, Ply> pvIndex_; // ply moves located at pv_[pvIndex_[ply-1] .. pvIndex[ply]); ply == 0 starts at pv_[0]
@@ -176,11 +177,18 @@ public:
 
         depth_ = {};
         score_ = score;
+        isFollowing_ = false;
 
         horizonPly_ = {};
         pvIndex_[{}] = {1};
         pv_[{}] = rootMove;
 
+        assertOk();
+    }
+
+    constexpr void newIteration() {
+        isFollowing_ = score_.isAny();
+        horizonPly_ = {};
         assertOk();
     }
 
@@ -195,6 +203,7 @@ public:
     // update PV
     void set(Ply ply, Move bestMove) {
         assert (bestMove.isAny());
+        assert (!isFollowing());
 
         // horizon growing case
         if (horizonPly_ < ply) {
@@ -263,13 +272,27 @@ public:
     constexpr void set(Ply depth) { depth_ = depth; }
     constexpr void set(Score score) { score_ = score; }
     constexpr Ply depth() const { return depth_; }
-    constexpr Score score() const { return score_; }
+    constexpr Score score(Ply ply = {}) const { return score_.toChild(ply); }
 
     constexpr Ply size() const { return Ply{ +pvIndex_[{}] }; } // root chunk size
     constexpr Move move(Ply ply = {}) const {
         assert (ply < size());
         auto move = pv_[{*ply}];
         assert (move.isAny() || ply.isNone());
+        return move;
+    }
+
+    constexpr void stopFollowing() { isFollowing_ = false; }
+    constexpr bool isFollowing() const { return isFollowing_; }
+    constexpr Move followMove(Ply ply) {
+        assert (isFollowing_);
+        assert (horizonPly_.isNone());
+        assert (ply < size());
+        assertOk();
+
+        isFollowing_ = ply < size()-1_ply; // ensure next PV follow move exists
+        auto move = this->move(ply);
+        assert (move.isAny());
         return move;
     }
 };
