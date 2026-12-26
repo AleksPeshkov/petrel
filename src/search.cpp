@@ -88,17 +88,6 @@ ReturnStatus SearchLimits::updateTimeStrategy(const PrincipalVariation& pv) {
     return lastDeadlineReached();
 }
 
-void Node::clearNode() {
-    assert (hasParent());
-    pvPly = parent().isPv() ? ply : parent().pvPly;
-    pvIndex = PrincipalVariation::Index{+parent().pvIndex + 1};
-    beta = parent().alpha.toBeta();
-    assert (parent().beta.toAlpha() <= beta.minus1());
-    alpha = isPv() ? parent().beta.toAlpha() : beta.minus1();
-    killers[0] = hasGrandParent() ? grandParent().killers[0] : Move{};
-    killers[1] = {};
-}
-
 void Node::assertOk() const {
     assert (alpha.hasAny());
     assert (beta.hasAny());
@@ -271,16 +260,16 @@ ReturnStatus Node::search() {
         assert (score.isNone());
         assert (!bestMove);
 
-        auto [ttEntry, ttPtr, ttHit] = TtEntry::probe(tt, z());
-        this->tt = ttPtr; // pointer to write after completed search
+        auto [ttEntry, p, ttHit] = TtEntry::probe(p_ttEntry, z());
+        p_ttEntry = p; // pointer where to write after completed search
 
-        if (!ttHit || !ttEntry) { break; }
+        if (!ttHit) { break; }
+        if (!ttEntry) [[unlikely]] { break; }
 
         if (ttEntry.ttMove(z())) {
             auto ttMove = ttEntry.ttMove(z());
             if (!isPossibleMove(ttMove.from(), ttMove.to())) [[unlikely]] {
-                // collision detection
-                break;
+                break; // collision detected
             }
             bestMove = toMove(ttMove);
         }
@@ -290,13 +279,11 @@ ReturnStatus Node::search() {
         Bound ttBound = ttEntry.bound(); assert (ttBound);
 
         if (!isPv() && depth <= ttEntry.draft() &&
-            (ttBound.is(ExactBound)
-            || (ttBound.is(FailHigh) && beta <= ttScore)
-            || (ttBound.is(FailLow) && ttScore <= alpha)
-        )) {
+            ttBound.has(beta <= ttScore ? FailHigh : FailLow) // Exact is both
+        ) {
             score = ttScore;
             bound = ttBound;
-            ttEntry.refresh(tt);
+            ttEntry.refresh(p_ttEntry);
             assertOk();
             return ReturnStatus::Continue;
         }
@@ -318,6 +305,17 @@ ReturnStatus Node::search() {
     assert ((inCheck() && staticEval.isNone()) || (!inCheck() && staticEval.hasAny()));
     assert (!bestMove || isPossibleMove(bestMove));
 
+    if (!isPv() && !inCheck() && depth < 4_ply && MinEval <= beta && beta <= eval) {
+        // Static Null Move Pruning (Reverse Futility Pruning), including QS standpat
+        constexpr std::array<Eval, 4> rfpMargins{ 0_cp, 50_cp, 150_cp, 200_cp };
+        if (beta <= eval - rfpMargins[+depth]) {
+            score = eval;
+            bound = FailHigh;
+            assert (!currentMove);
+            return ReturnStatus::Continue;
+        }
+    }
+
     if (ply == Ply::last()) {
         // no room to search deeper
         score = inCheck() ? Score{DrawScore} : eval;
@@ -338,20 +336,11 @@ ReturnStatus Node::search() {
     assert (!currentMove);
 
     if (!isPv() && !inCheck()) {
-        if (depth <= 3_ply) {
-            auto delta = (depth == 1_ply) ? 50_cp : (depth == 2_ply) ? 150_cp : 200_cp;
-            if (MinEval <= beta && beta <= eval-delta) {
-                // Static Null Move Pruning (Reverse Futility Pruning)
-                score = eval;
-                bound = FailHigh;
-                assert (!currentMove);
-                return ReturnStatus::Continue;
-            } else {
-                delta = (depth == 1_ply) ? 50_cp : (depth == 2_ply) ? 250_cp : 350_cp;
-                if (eval+delta < alpha && alpha <= MaxEval) {
-                    // Razoring
-                    return quiescence();
-                }
+        if (depth < 4_ply) {
+            constexpr std::array<Eval, 4> fpMargins{ 0_cp, 50_cp, 250_cp, 350_cp };
+            if (eval + fpMargins[+depth] < alpha && alpha <= MaxEval) {
+                // Razoring
+                return quiescence();
             }
         }
 
@@ -389,20 +378,24 @@ ReturnStatus Node::search() {
         RETURN_CUTOFF (searchIfPossible(killers[0]));
 
         bool isDeep{ depth > ply };
-        if (counterMove()) {
-            RETURN_CUTOFF (contMove(isDeep ? DeepCounter : Counter, counterMove())); // ply-1
+
+        auto counterMove = hasParent() ? parent().currentMove : Move{}; //TODO: use game history move
+        if (counterMove) {
+            RETURN_CUTOFF (contMove(isDeep ? DeepCounter : Counter, counterMove)); // ply-1
         }
-        if (followupMove()) {
-            RETURN_CUTOFF (contMove(isDeep ? DeepFollowup : Followup, followupMove())); // ply-2
+
+        auto followupMove = hasAncestor(2_ply) ? ancestor(2_ply).currentMove : Move{}; //TODO: use game history move
+        if (followupMove) {
+            RETURN_CUTOFF (contMove(isDeep ? DeepFollowup : Followup, followupMove)); // ply-2
         }
 
         RETURN_CUTOFF (searchIfPossible(killers[1]));
 
-        if (counterMove()) {
-            RETURN_CUTOFF (contMove(isDeep ? DeepCounter : Counter, counterMove())); // ply-1
+        if (counterMove) {
+            RETURN_CUTOFF (contMove(isDeep ? DeepCounter : Counter, counterMove)); // ply-1
         }
-        if (followupMove()) {
-            RETURN_CUTOFF (contMove(isDeep ? DeepFollowup : Followup, followupMove())); // ply-2
+        if (followupMove) {
+            RETURN_CUTOFF (contMove(isDeep ? DeepFollowup : Followup, followupMove)); // ply-2
         }
     }
 
@@ -410,7 +403,7 @@ ReturnStatus Node::search() {
         // going to search only non-captures, mask out remaining unsafe captures to avoid redundant safety checks
         //TRICK: ~ is not a negate bitwise operation but byteswap -- flip opponent's bitboard
         //TODO: mask out pinned enemy pawns
-        Bb bbAvoid = ~(_(Op).bbPawnAttacks() | _(Op).bbSide());
+        const Bb bbAvoid{ ~(_(Op).bbPawnAttacks() | _(Op).bbSide()) };
         PiMask safePieces = {}; // pieces on safe squares
 
         // officers (Q, R, B/N order) moves from unsafe to safe squares
@@ -441,8 +434,7 @@ ReturnStatus Node::search() {
 
         // safe passed pawns moves
         for (Square from : bbPassedPawns() % Bb{Rank7}) {
-            Pi pi = _(My).pi(from);
-            for (Square to : bbMovesOf(pi)) {
+            for (Square to : bbMovesOf( _(My).pi(from) )) {
                 if (_(My).bbPawnAttacks().has(to) || !safeForOp(to)) {
                     RETURN_CUTOFF (searchMove(from, to, from.isOn(Rank6) ? 1_ply : 2_ply));
                 }
@@ -465,23 +457,23 @@ ReturnStatus Node::search() {
 
         // king quiet moves (always safe), castling is a rook move
         {
-            Pi pi{PiKing};
-            Square from{_(My).sqKing()};
-            for (Square to : bbMovesOf(pi)) {
+            Square from{ _(My).sqKing() };
+            for (Square to : bbMovesOf(PiKing)) {
                 RETURN_CUTOFF (searchMove(from, to, 3_ply));
             }
         }
 
         // remaining (losing) queen promotion moves
         for (Pi pi : _(My).promotables()) {
-            Square from{_(My).sq(pi)};
-            Square to{from.file(), Rank8};
+            Square from{ _(My).sq(pi) };
+            Square to{ from.file(), Rank8 };
             RETURN_CUTOFF (searchIfPossible(toMove(from, to, CanBeKiller::Yes), 3_ply));
         }
 
         // unsafe (losing) captures (N/B, R, Q order)
         for (Pi pi : _(My).officers().leastValuable()) {
             Square from{ _(My).sq(pi) };
+            //TRICK: not and_not, but AND with flipped opponent's bitboard
             for (Square to : bbMovesOf(pi) & ~_(Op).bbSide()) {
                 RETURN_CUTOFF (searchMove(from, to, 3_ply));
             }
@@ -490,8 +482,7 @@ ReturnStatus Node::search() {
         // all remaining pawn moves:
         // all underpromotions, losing passed pawns moves, the rest pawns moves
         for (Square from : _(My).bbPawns()) {
-            Pi pi = _(My).pi(from);
-            for (Square to : bbMovesOf(pi)) {
+            for (Square to : bbMovesOf( _(My).pi(from) )) {
                 RETURN_CUTOFF (searchMove(from, to, 3_ply));
             }
         }
@@ -509,11 +500,11 @@ ReturnStatus Node::search() {
 
     if (movesMade() == 0) {
         // not stalemate, all moves pruned
+        assert (!inCheck());
+        if (score.isNone()) { score = alpha; } // !score.none() if null move happened (null move not counted in movesMade())
         assert (bound.is(FailLow));
         assert (!bestMove);
         assert (!currentMove);
-        assert (!inCheck());
-        if (score.isNone()) { score = alpha; } // score.hasAny() if null move have made
         return ReturnStatus::Continue;
     }
 
@@ -532,9 +523,9 @@ ReturnStatus Node::search() {
 
 // safe pawns pushes attacking non-pawns
 ReturnStatus Node::goodPawnsMovesTo(Bb target, Ply R) {
-    Bb totallySafe = (Bb::full() % bbAttacked()) | (_(My).bbPawnAttacks() % ~_(Op).bbPawnAttacks());
+    Bb totallySafe{ (Bb::full() % bbAttacked()) | (_(My).bbPawnAttacks() % ~_(Op).bbPawnAttacks()) };
 
-    Bb canAttackFrom = (target.backwardDiag() % bbBoth(My)).backward(); // squares from where pawns can move to attack target
+    Bb canAttackFrom{ (target.backwardDiag() % bbBoth(My)).backward() }; // squares from where pawns can move to attack target
     for (Square from : _(My).bbPawns() & canAttackFrom) {
         Square to{ from.forward() }; assert (!bbBoth(My).has(to));
         if ( bbMovesOf(_(My).pi(from)).has(to) && (totallySafe.has(to) || !safeForOp(to)) ) {
@@ -556,24 +547,20 @@ ReturnStatus Node::goodPawnsMovesTo(Bb target, Ply R) {
 }
 
 ReturnStatus Node::goodNonCaptures(Pi pi, Bb bbMoves, Ply R) {
-    Piece piece{ _(My).piece(pi) };
-    assert (!piece.is(Pawn));
+    Piece piece{ _(My).piece(pi) }; assert (!piece.is(Pawn));
     PiMask opLessValue{ _(Op).lessValue(piece) };
 
-    Square from{_(My).sq(pi)};
+    Square from{ _(My).sq(pi) };
     for (Square to : bbMoves) {
         assert (!_(Op).bbPawnAttacks().has(~to));
         assert (isQuietMove(pi, to));
 
         if (bbAttacked().has(to)) {
-            if ((_(Op).attackersTo(~to) & opLessValue)) {
-                // square defended by less valued opponent's piece
-                continue;
+            if (_(Op).attackersTo(~to) & opLessValue) {
+                continue; // square defended by less valued opponent's piece
             }
-
             if (!(_(My).bbPawnAttacks().has(to) || safeForMe(to))) {
-                // skip move to the defended square
-                continue;
+                continue; // skip move to the defended square
             }
         }
 
@@ -614,11 +601,9 @@ ReturnStatus Node::quiescence() {
 ReturnStatus Node::goodCaptures(PiMask victims) {
     // queen promotion moves, with and without capture
     for (Pi pi : _(My).promotables()) {
-        Bb queenPromos = bbMovesOf(pi) & Bb{Rank8}; // filter out underpromotions
-        Square from{_(My).sq(pi)};
-        for (Square to : queenPromos) {
-            if (!safeForOp(to) || _(Op).bbSide().has(~to)) {
-                // move to safe square or always good promotion with capture
+        Square from{ _(My).sq(pi) };
+        for (Square to : bbMovesOf(pi) & Bb{Rank8}) { // filter out underpromotions
+            if (_(Op).bbSide().has(~to) || !safeForOp(to)) { // promotion with capture (always good) or safe promotion move
                 RETURN_CUTOFF (searchMove(from, to, 1_ply, CanBeKiller::No));
             }
         }
@@ -628,8 +613,8 @@ ReturnStatus Node::goodCaptures(PiMask victims) {
     for (Pi victim : victims.mostValuable()) {
         Square to{ ~_(Op).sq(victim) };
 
-        // exclude underpromotions, should be no queen promotions anymore
-        PiMask attackers = canMoveTo(to) % _(My).promotables();
+        // exclude captures with underpromotions, should be no queen promotions anymore
+        PiMask attackers{ canMoveTo(to) % _(My).promotables() };
         if (!attackers) { continue; }
 
         // simple SEE function, checks only two cases:
@@ -668,7 +653,7 @@ ReturnStatus Node::searchNullMove() {
 void Node::childNullMove() {
     makeNullMove(parent());
     childZHash = {};
-    tt = the_tt.prefetch<TtEntry>(z());
+    p_ttEntry = the_tt.prefetch<TtEntry>(z());
 }
 
 ReturnStatus Node::searchMove(Move move, Ply R) {
@@ -678,11 +663,11 @@ ReturnStatus Node::searchMove(Move move, Ply R) {
     assert (isPseudoLegal(move));
     assert (isPossibleMove(move));
 
-    Square from{move.from()};
-    Square to{move.to()};
+    Square from{ move.from() };
+    Square to{ move.to() };
 
-    currentMove = move;
     clearMove(from, to);
+    currentMove = move;
     child().childMove(from, to);
 
     return negamax(finalR(R));
@@ -690,10 +675,10 @@ ReturnStatus Node::searchMove(Move move, Ply R) {
 
 void Node::childMove(Square from, Square to) {
     bool shouldResetZHash = makeMove(parent(), from, to, parent().childZHash, [&](Z z) {
-        tt = the_tt.prefetch<TtEntry>(z);
+        p_ttEntry = the_tt.prefetch<TtEntry>(z);
     });
 
-    childZHash = ply <= 1_ply || shouldResetZHash ? ZHash{} : ZHash{parent().zHash(), parent().z()};
+    childZHash = ply <= 1_ply || shouldResetZHash ? ZHash{} : ZHash{ parent().zHash(), parent().z() };
     the_uci.pv.clear(pvIndex);
 }
 
@@ -704,31 +689,35 @@ constexpr Ply Node::finalR(Ply R) const {
     return baseR + R;
 }
 
-// counter and folloup move heuristic
+// counter and followup move heuristic
+//TRICK: history can be updated, so restart from the begining each time
 ReturnStatus Node::contMove(ContIndex::_t ContType, Move move) {
     for (auto i : range<decltype(the_uci.contMoves)::Index>()) {
-        auto contMove = the_uci.contMoves.get(ContType, i, colorToMove(), move);
-        if (!contMove) { break; } // insert_unique_compact() garantees no holes
-        if (isPossibleMove(contMove)) {
-            return searchMove(contMove);
+        auto cMove{ the_uci.contMoves.get(ContType, i, colorToMove(), move) };
+        if (!cMove) { break; } //TRICK: insert_unique_compact() garantees no holes
+        if (isPossibleMove(cMove)) {
+            return searchMove(cMove);
         }
     }
     return ReturnStatus::Continue;
 }
 
-constexpr Move Node::counterMove() const {
-    return hasParent() ? parent().currentMove : Move{};
-}
-
-constexpr Move Node::followupMove() const {
-    return hasGrandParent() ? grandParent().currentMove : Move{};
+void Node::clearNode() {
+    assert (hasParent());
+    pvPly = parent().isPv() ? ply : parent().pvPly;
+    pvIndex = PrincipalVariation::Index{+parent().pvIndex + 1};
+    beta = parent().alpha.toBeta();
+    assert (parent().beta.toAlpha() <= beta.minus1());
+    alpha = isPv() ? parent().beta.toAlpha() : beta.minus1();
+    killers[0] = hasAncestor(2_ply) ? ancestor(2_ply).killers[0] : Move{};
+    killers[1] = {};
 }
 
 void Node::saveNode() {
     assert (!bestMove || isPseudoLegal(bestMove));
     assert ((inCheck() && staticEval.isNone()) || (!inCheck() && staticEval.hasAny() /*&& staticEval == evaluate()*/));
 
-    TtEntry{ z(), score, bound, depth, bestMove.ttMove(), staticEval }.write(tt);
+    TtEntry{ z(), score, bound, depth, bestMove.ttMove(), staticEval }.write(p_ttEntry);
 }
 
 void Node::saveHistory() {
@@ -750,19 +739,22 @@ void Node::saveHistory() {
 
     bool isDeep{ depth > ply };
 
-    if (counterMove()) {
-        the_uci.contMoves.set(Counter, colorToMove(), counterMove(), bestMove);
+    auto counterMove = parent().currentMove;
+    if (counterMove) {
+        the_uci.contMoves.set(Counter, colorToMove(), counterMove, bestMove);
         if (isDeep) {
-            the_uci.contMoves.set(DeepCounter, colorToMove(), counterMove(), bestMove);
+            the_uci.contMoves.set(DeepCounter, colorToMove(), counterMove, bestMove);
         }
     }
 
-    if (!hasGrandParent()) { return; } // ply-2
-    insert_unique_pos<1>(grandParent().killers, bestMove);
-    if (followupMove()) {
-        the_uci.contMoves.set(Followup, colorToMove(), followupMove(), bestMove);
+    if (!hasAncestor(2_ply)) { return; } // ply-2
+    insert_unique_pos<1>(ancestor(2_ply).killers, bestMove);
+
+    auto followupMove = ancestor(2_ply).currentMove;
+    if (followupMove) {
+        the_uci.contMoves.set(Followup, colorToMove(), followupMove, bestMove);
         if (isDeep) {
-            the_uci.contMoves.set(DeepFollowup, colorToMove(), followupMove(), bestMove);
+            the_uci.contMoves.set(DeepFollowup, colorToMove(), followupMove, bestMove);
         }
     }
 }
@@ -810,9 +802,9 @@ bool Node::isRepetition() const {
 
     if (ply > 4_ply) {
         // search tree repetitions (2-fold is draw); ply and ply-2 cannot be chess position repetitions
-        auto* next = &grandParent();
+        auto* next = &ancestor(2_ply);
         while (next->zHash().has(z)) {
-            next = &next->grandParent();
+            next = &next->ancestor(2_ply);
             assert (next);
             if (next->z() == z) { return true; }
         }
@@ -831,7 +823,7 @@ void Node::searchRoot(const PositionMoves& pos) {
     killers = {};
 
     for (depth = 1_ply; depth.isOk(); ++depth) {
-        tt = the_tt.prefetch<TtEntry>(z());
+        p_ttEntry = the_tt.prefetch<TtEntry>(z());
         alpha = MatedLoss;
         beta = PlusInfinity;
 

@@ -241,7 +241,7 @@ ReturnStatus NodePerft::visitRoot() {
 
     int moveCount = 0;
     for (Pi pi : _(My).any()) {
-        Square from = _(My).sq(pi);
+        Square from{ _(My).sq(pi) };
 
         for (Square to : bbMovesOf(pi)) {
             auto previousPerft = perft;
@@ -260,7 +260,7 @@ ReturnStatus NodePerft::visit() {
     NodePerft child{*this};
 
     for (Pi pi : _(My).any()) {
-        Square from = _(My).sq(pi);
+        Square from{ _(My).sq(pi) };
 
         for (Square to : bbMovesOf(pi)) {
             RETURN_IF_STOP (child.visitMove(from, to));

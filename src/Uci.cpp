@@ -1342,8 +1342,8 @@ void Uci::savePv() {
         assert (pos.isPossibleMove(move));
         auto staticEval = pos.inCheck() ? Eval{} : pos.evaluate();
 
-        auto tt = the_tt.addr<TtEntry>(pos.z());
-        TtEntry{ pos.z(), score, ExactBound, depth, move.ttMove(), staticEval }.write(tt);
+        auto p_ttEntry = the_tt.addr<TtEntry>(pos.z());
+        TtEntry{ pos.z(), score, ExactBound, depth, move.ttMove(), staticEval }.write(p_ttEntry);
 
         pos.makeMove(move.from(), move.to());
         score = score.toChild();

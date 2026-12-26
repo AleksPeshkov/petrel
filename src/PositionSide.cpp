@@ -358,7 +358,7 @@ bool PositionSide::setValidCastling(File file) {
         return false;
     }
 
-    Square rookFrom(file, Rank1);
+    Square rookFrom{ file, Rank1 };
     if (!has(rookFrom)) {
         io::error("invalid fen castling: no castling piece found");
         return false;
