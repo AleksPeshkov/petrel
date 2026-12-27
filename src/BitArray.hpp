@@ -46,7 +46,8 @@ public:
     friend constexpr Self operator % (Arg a, Arg b) { return Self{a} %= b; }
 
     friend constexpr bool operator == (Arg a, Arg b) { return Ops::equals(a.v_, b.v_); }
-    friend constexpr bool operator <  (Arg a, Arg b) { return !((a & b) == b); }
+    friend constexpr bool operator <= (Arg a, Arg b) { return (a & b) == a; }
+    friend constexpr bool operator >= (Arg a, Arg b) { return b <= a; }
 
     constexpr explicit operator bool() const { return cself() != Self{}; }
     constexpr bool has(Arg b) const { return bool{ cself() & b }; }

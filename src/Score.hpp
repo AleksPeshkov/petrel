@@ -98,6 +98,9 @@ public:
     constexpr bool isNone() const { assert (v_ == NoScore || hasAny()); return v_ == NoScore; }
     constexpr bool hasAny() const { return MateLoss <= v_ && v_ <= MateWin; } // MateLoss <= v_ <= MateWin
     constexpr bool isEval() const { assert (hasAny()); return MinEval <= v_ && v_ <= MaxEval; } // MinEval <= v_ <= MaxEval
+
+    friend constexpr bool operator == (Arg a, Arg b) { assert (a.hasAny()); assert (b.hasAny()); return a.v_ == b.v_; }
+    friend constexpr auto operator <=> (Arg a, Arg b) { assert (a.hasAny()); assert (b.hasAny()); return a.v_ <=> b.v_; }
     constexpr bool isOk(Ply ply) const { assert (hasAny()); return mateLoss(ply) <= *this && *this < mateWin(ply); }
 
     // 1_ply || 1_cp
@@ -123,18 +126,6 @@ public:
         assert (MinEval <= a.v_); assert (a.v_ <= MaxEval);
         assert (MinEval <= b.v_); assert (b.v_ <= MaxEval);
         return clampEval(a.v_ - b.v_);
-    }
-
-    friend constexpr bool operator == (Arg a, Arg b) {
-        assert (MateLoss <= a.v_); assert (a.v_ <= MateWin);
-        assert (MateLoss <= b.v_); assert (b.v_ <= MateWin);
-        return a.v_ == b.v_;
-    }
-
-    friend constexpr bool operator < (Arg a, Arg b) {
-        assert (MateLoss <= a.v_); assert (a.v_ <= MateWin);
-        assert (MateLoss <= b.v_); assert (b.v_ <= MateWin);
-        return a.v_ < b.v_;
     }
 
     constexpr Score tt(Ply ply) const {
