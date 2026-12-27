@@ -95,8 +95,8 @@ public:
     static constexpr Score mateLoss(Ply ply) { return Score{static_cast<_t>(MateLoss + +ply)}; } // MateLoss + ply
     static constexpr Score mateWin(Ply ply)  { return Score{static_cast<_t>(MateWin - +ply)}; } // MateWin - ply
 
-    constexpr bool isNone() const { assert (v_ == NoScore || hasAny()); return v_ == NoScore; }
     constexpr bool hasAny() const { return MateLoss <= v_ && v_ <= MateWin; } // MateLoss <= v_ <= MateWin
+    constexpr bool isNone() const { assert (v_ == NoScore || hasAny()); return v_ == NoScore; }
     constexpr bool isEval() const { assert (hasAny()); return MinEval <= v_ && v_ <= MaxEval; } // MinEval <= v_ <= MaxEval
 
     friend constexpr bool operator == (Arg a, Arg b) { assert (a.hasAny()); assert (b.hasAny()); return a.v_ == b.v_; }
@@ -128,6 +128,7 @@ public:
         return clampEval(a.v_ - b.v_);
     }
 
+    // rebase from search root mate distance to ply relative
     constexpr Score tt(Ply ply) const {
         auto v = v_;
         assert (v != NoScore); assert (MateLoss <= v); assert (v < MateWin);
@@ -144,7 +145,7 @@ public:
         return Score{v};
     }
 
-    constexpr Score fromTt(Ply ply) {
+    constexpr Score fromTt(Ply ply) const {
         auto v = v_;
 
         if (!hasAny()) { return {}; } // invalid TT entry
