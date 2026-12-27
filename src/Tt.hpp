@@ -17,11 +17,10 @@ public:
     constexpr TtAge () : v_{1} {}
     constexpr void nextAge() { v_ = next().v_; }
 
-    constexpr bool none() const { return v_ == 0; }
-    constexpr bool any() const { return !none(); }
+    constexpr explicit operator bool() const { return v_ != 0; }
 
-    constexpr bool is(TtAge age) const { assert(any()); return v_ == age.v_; }
-    constexpr bool isFresh(TtAge age) const { return age.any() && (is(age) || is(age.next())); }
+    constexpr bool is(TtAge age) const { assert(*this); return v_ == age.v_; }
+    constexpr bool isFresh(TtAge age) const { return age && (is(age) || is(age.next())); }
 
     template <typename P, typename S>
     constexpr P pack(S shift) { return ::pack<P>(v_, shift); }
@@ -196,8 +195,7 @@ public:
         assert (ttMove(z) == _ttMove);
     }
 
-    constexpr bool none() const { return v_ == 0; }
-    constexpr bool any() const { return !none(); }
+    constexpr explicit operator bool() const { return v_ != 0; }
     constexpr bool operator == (Z z) const { return (v_ & ZMask) == (z & ZMask); }
 
     constexpr Score eval() const { return Score::unpack(v_, ShiftEval); }

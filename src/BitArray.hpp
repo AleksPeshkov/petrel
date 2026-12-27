@@ -35,7 +35,7 @@ public:
     constexpr Self& operator |= (Arg b) { v_ |= b.v_; return self(); }
     constexpr Self& operator ^= (Arg b) { v_ ^= b.v_; return self(); }
     constexpr Self& operator %= (Arg b) { v_ |= b.v_; v_ ^= b.v_; return self(); } // andnot_assign
-    constexpr Self& operator += (Arg b) { assert (none(b)); return self() ^= b; }
+    constexpr Self& operator += (Arg b) { assert (!has(b)); return self() ^= b; }
     constexpr Self& operator -= (Arg b) { assert (cself() >= b); return self() ^= b; }
 
     friend constexpr Self operator & (Arg a, Arg b) { return Self{a} &= b; }
@@ -48,10 +48,8 @@ public:
     friend constexpr bool operator == (Arg a, Arg b) { return Ops::equals(a.v_, b.v_); }
     friend constexpr bool operator <  (Arg a, Arg b) { return !((a & b) == b); }
 
-    constexpr bool none() const { return cself() == Self{}; }
-    constexpr bool none(Arg b) const { return (cself() & b).none(); }
-    constexpr bool any() const { return !none(); }
-    constexpr bool any(Arg b) const { return !none(b); }
+    constexpr explicit operator bool() const { return cself() != Self{}; }
+    constexpr bool has(Arg b) const { return bool{ cself() & b }; }
 };
 
 template <class self_type, class index_type, typename value_type = unsigned>
@@ -73,10 +71,11 @@ public:
     constexpr _t clearFirst() const { return ::clearFirst(v_); }
 
     // check if the index bit is set
-    constexpr bool has(Index i) const { return static_cast<const Self&>(*this).any(Self{Index{i}}); }
+    using Base::has;
+    constexpr bool has(Index i) const { return static_cast<const Self&>(*this).has(Self{Index{i}}); }
 
     // one and only one bit set
-    constexpr bool isSingleton() const { assert (static_cast<const Self&>(*this).any()); return clearFirst() == 0; }
+    constexpr bool isSingleton() const { assert (static_cast<const Self&>(*this)); return clearFirst() == 0; }
 
     // get the first (lowest) bit set
     constexpr Index first() const { return Index{static_cast<Index::_t>(::lsb(v_))}; }

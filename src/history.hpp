@@ -107,13 +107,13 @@ private:
 
 public:
     constexpr Move get(ContIndex::_t ci, Index i, Color color, Move move) const {
-        assert (move.any());
+        assert (move);
         return v_[color][move.moveType()][move.from()][move.to()][ContIndex{ci}][i];
     }
 
     template <size_t Pos = 0>
     constexpr void set(ContIndex::_t ci, Color color, Move move, Move bestMove) {
-        assert (move.any()); assert (bestMove.any());
+        assert (move); assert (bestMove);
         ::insert_unique_compact<Pos>(v_[color][move.moveType()][move.from()][move.to()][ContIndex{ci}], bestMove);
     }
 };
@@ -124,12 +124,12 @@ class CACHE_ALIGN CheckMoves {
 
 public:
     constexpr Move get(Color color, Square sqKing, Move checkMove) const {
-        assert (checkMove.any());
+        assert (checkMove);
         return v_[color][sqKing][checkMove.to()];
     }
 
     constexpr void set(Color color, Square sqKing, Move checkMove, Move bestMove) {
-        assert (checkMove.any()); assert (bestMove.any());
+        assert (checkMove); assert (bestMove);
         v_[color][sqKing][checkMove.to()] = bestMove;
     }
 };
@@ -166,11 +166,11 @@ public:
         pv_[to++] = childMove;
         if (from == to) {
             // no need to copy, but still needs to find move list end
-            while ((pv_[to++]).any()) {}
+            while (pv_[to++]) {}
         } else {
             assert (from > to);
             // copies null move terminated move list (including last null)
-            while ((pv_[to++] = pv_[from++]).any()) {}
+            while ( (pv_[to++] = pv_[from++]) ) {}
         }
 
         return to; // new childPv
@@ -290,11 +290,11 @@ public:
                 Z z = ring[last_ - i].z;
 
                 // test if already present in duplicant array
-                if (!dupZHash.none(z)) {
+                if (dupZHash.has(z)) {
                     bool already = false;
                     for (int d = dupFound-1; true; --d) {
                         if (dup[DupIndex{d}].z == z) { already = true; break; }
-                        if (dup[DupIndex{d}].zHash.none(z)) { break; }
+                        if (!dup[DupIndex{d}].zHash.has(z)) { break; }
                         assert (d > 0);
                     }
                     if (already) { continue; }
@@ -310,14 +310,14 @@ public:
                         ++dupFound;
                         break;
                     }
-                    if (ring[last_ - j].zHash.none(z)) { break; }
+                    if (!ring[last_ - j].zHash.has(z)) { break; }
                 }
 
-                if (!hisZHash.none(z)) {
+                if (hisZHash.has(z)) {
                     bool already = false;
                     for (int h = hisFound-1; true; --h) {
                         if (his[HisIndex{h}].z == z) { already = true; break; }
-                        if (his[HisIndex{h}].zHash.none(z)) { break; }
+                        if (!his[HisIndex{h}].zHash.has(z)) { break; }
                         assert (h > 0);
                     }
                     if (already) { continue; }
@@ -353,24 +353,24 @@ public:
 
     // 2-fold repetition check
     bool has2(Z z) const {
-        if (hisZHash_.none(z)) { return false; }
+        if (!hisZHash_.has(z)) { return false; }
 
         // search for repetition in non-duplicate positions
         for (int h{0}; true; ++h) {
             if (his[HisIndex{h}].z == z) { return true; }
-            if (his[HisIndex{h}].zHash.none(z)) { return false; }
+            if (!his[HisIndex{h}].zHash.has(z)) { return false; }
             assert (h < hisCount_);
         }
     }
 
     // 3-fold repetition check
     bool has3(Z z) const {
-        if (dupZHash_.none(z)) { return false; }
+        if (!dupZHash_.has(z)) { return false; }
 
         // search for repetition in duplicate positions
         for (int d{0}; true; ++d) {
             if (dup[DupIndex{d}].z == z) { return true; }
-            if (dup[DupIndex{d}].zHash.none(z)) { return false; }
+            if (!dup[DupIndex{d}].zHash.has(z)) { return false; }
             assert (d < dupCount_);
         }
     }

@@ -265,11 +265,8 @@ public:
     /// move pawn forward
     constexpr Square rankForward() const { return Square{static_cast<_t>(v_ + A8 - A7)}; }
 
-    constexpr bool on(Rank::_t r) const { return rank() == Rank{r}; }
-    constexpr bool on(File::_t f) const { return file() == File{f}; }
-
-    constexpr bool none() const { return v_ == null(); }
-    constexpr bool any() const { return !none(); }
+    constexpr bool isOn(Rank::_t r) const { return rank() == Rank{r}; }
+    constexpr bool isOn(File::_t f) const { return file() == File{f}; }
 
 // defined in Bb.hpp
 
@@ -399,14 +396,13 @@ public:
     constexpr int operator + () const { return +v_; }
 
     constexpr void assertOk() const { assert (v_ == null() || +from() != 0 || +to() != 0); } // check for canonical null move
-    constexpr bool none() const { return v_ == null(); }
-    constexpr bool any() const { return !none(); }
 
-    constexpr Square from() const { assert (any()); return Square::unpack(v_, ShiftFrom); }
-    constexpr Square to() const { assert (any()); return Square::unpack(v_, ShiftTo); }
-    constexpr CanBeKiller canBeKiller() const { assert (any()); return ::unpack(v_, ShiftKiller, CanBeKiller::Yes); }
+    constexpr Square from() const { assert (*this); return Square::unpack(v_, ShiftFrom); }
+    constexpr Square to() const { assert (*this); return Square::unpack(v_, ShiftTo); }
+    constexpr CanBeKiller canBeKiller() const { assert (*this); return ::unpack(v_, ShiftKiller, CanBeKiller::Yes); }
 
     friend constexpr bool operator == (TtMove a, TtMove b) { return a.v_ == b.v_; }
+    constexpr explicit operator bool() const { return v_ != null(); }
 };
 
 static_assert (sizeof(TtMove) == sizeof(u16_t));
@@ -446,17 +442,15 @@ public:
     constexpr TtMove ttMove() const { return TtMove{v_}; }
 
     constexpr void assertOk() const { assert (v_ == null() || +from() != 0 || +to() != 0); } // check for canonical null move
-    constexpr bool none() const { return v_ == null(); }
-    constexpr bool any() const { return !none(); }
 
-    constexpr Square from() const { assert (any()); return Square::unpack(v_, ShiftFrom); }
-    constexpr Square to() const { assert (any()); return Square::unpack(v_, ShiftTo); }
-    constexpr CanBeKiller canBeKiller() const { assert (any()); return ::unpack(v_, ShiftKiller, CanBeKiller::Yes); }
-    constexpr MoveType moveType() const { assert (any()); return MoveType::unpack(v_, ShiftType); }
+    constexpr Square from() const { assert (*this); return Square::unpack(v_, ShiftFrom); }
+    constexpr Square to() const { assert (*this); return Square::unpack(v_, ShiftTo); }
+    constexpr CanBeKiller canBeKiller() const { assert (*this); return ::unpack(v_, ShiftKiller, CanBeKiller::Yes); }
+    constexpr MoveType moveType() const { assert (*this); return MoveType::unpack(v_, ShiftType); }
     constexpr bool isSpecial() const { return moveType().is(MoveSpecial); }
 
-    constexpr explicit operator bool() const { return any(); }
     friend constexpr bool operator == (Move a, Move b) { return a.v_ == b.v_; }
+    constexpr explicit operator bool() const { return v_ != null(); }
 };
 
 static_assert (sizeof(Move) == sizeof(u16_t));
@@ -532,7 +526,7 @@ class ZHash {
 public:
     constexpr ZHash () : v_{0} {}
     constexpr ZHash (ZHash zHash, Z z) : v_{zHash.v_ | hash(z)} {}
-    constexpr bool none(Z z) const { return (v_ & hash(z)) == 0; }
+    constexpr bool has(Z z) const { return v_ & hash(z); }
 };
 
 #endif
