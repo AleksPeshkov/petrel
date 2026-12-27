@@ -91,7 +91,7 @@ public: // used by search:
     ContinuationMoves<4> contMoves;
     array<Move, Color, Square, Square> inCheckKillers{}; // check evasion killers
     PrincipalVariation pv;
-    std::array<Move, 6> rootBestMoves;
+    std::array<Move, 4> rootBestMoves;
 
 private:
 // input members and methods:
