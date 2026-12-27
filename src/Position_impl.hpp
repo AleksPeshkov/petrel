@@ -75,14 +75,14 @@ inline void Acc::setup(const Position& pos, Square mirror) {
 
     auto& my{ pos.positionSide(AccMy) };
     for (auto pi : my.any()) {
-        fi[PiecesIndex{count++}] = {My, my.typeOf(pi), my.sq(pi)^mirror};
+        fi[PiecesIndex{count++}] = {My, my.piece(pi), my.sq(pi)^mirror};
     }
 
     //TRICK: flip pieces squares perspective for opposite side
     auto op_mirror = ~mirror;
     auto& op{ pos.positionSide(~AccMy) };
     for (auto pi : op.any()) {
-        fi[PiecesIndex{count++}] = {Op, op.typeOf(pi), op.sq(pi)^op_mirror};
+        fi[PiecesIndex{count++}] = {Op, op.piece(pi), op.sq(pi)^op_mirror};
     }
 
     for (auto n : range<AccIndex>()) {
@@ -106,7 +106,7 @@ constexpr void DualAcc::moveKing(const Position& pos, Square from, Square to) {
     side[My].move(~mirror[My], Op, King, from, to);
 }
 
-constexpr void DualAcc::moveKing(const Position& pos, Square from, Square to, NonKingType captured) {
+constexpr void DualAcc::moveKing(const Position& pos, Square from, Square to, NonKingPiece captured) {
     assert (from != to);
     if (+(from ^ to) & 4) {
         // king crossed the horizontal middle line
@@ -148,7 +148,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
             if constexpr (Flags & WithZobrist) {
                 zobrist_.opEnPassant(OP.sqEnPassant());
                 zobrist_.move(Pawn, from, to);
-                zobrist_.opCapture(NonKingType{Pawn}, ~ep);
+                zobrist_.opCapture(Pawn, ~ep);
                 flipPrefetch();
                 rule50_ = {}; zHash_ = {}; // ep capture resets rule50
             }
@@ -179,7 +179,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
             if constexpr (Flags & WithZobrist) { zobrist_.move(Pawn, from, to); }
 
             if (OP.has(~to)) {
-                NonKingType captured{*OP.typeAt(~to)};
+                NonKingPiece captured{*OP.pieceAt(~to)};
                 if constexpr (Flags & WithZobrist) {
                     zobrist_.opCapture(captured, ~to);
                     flipPrefetch();
@@ -212,12 +212,12 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
         } else [[unlikely]] {
             // pawn promotion
 
-            PromoType promoType{::promoTypeFrom(to.rank())}; // decode promoted piece
+            Officer officer{ ::officerFrom(to.rank()) }; // decode promoted piece
             to = {to.file(), Rank8}; //TRICK: correct move destination square
-            if constexpr (Flags & WithZobrist) { zobrist_.promote(from, promoType, to); }
+            if constexpr (Flags & WithZobrist) { zobrist_.promote(from, officer, to); }
 
             if (OP.has(~to)) [[unlikely]] {
-                NonKingType captured{*OP.typeAt(~to)};
+                NonKingPiece captured{*OP.pieceAt(~to)};
                 if constexpr (Flags & WithZobrist) {
                     if (OP.isCastling(~to)) [[unlikely]] { zobrist_.opCastling(~to); } // captured the rook with castling right
                     zobrist_.opCapture(captured, ~to);
@@ -225,16 +225,16 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
                 }
 
                 OP.capture(~to);
-                Pi promoted{MY.piPromoted(from, promoType, to)}; // promoted piece index can differ from pawn piece index
-                updateSliderAttacks<My>(MY.affectedBy(from) | PiMask{promoted}, OP.affectedBy(~from));
-                if constexpr (Flags & WithEval) { accumulator.promote(from, promoType, to, captured); }
+                PiMask promoted{ MY.piPromoted(from, officer, to) }; // promoted piece index can differ from pawn piece index
+                updateSliderAttacks<My>(MY.affectedBy(from) | promoted, OP.affectedBy(~from));
+                if constexpr (Flags & WithEval) { accumulator.promote(from, officer, to, captured); }
                 return true; // end of pawn promotion move with capture
             } else {
                 if constexpr (Flags & WithZobrist) { flipPrefetch(); }
 
-                Pi promoted{MY.piPromoted(from, promoType, to)}; // promoted piece index can differ from pawn piece index
-                updateSliderAttacks<My>(MY.affectedBy(from, to) | PiMask{promoted}, OP.affectedBy(~from, ~to));
-                if constexpr (Flags & WithEval) { accumulator.promote(from, promoType, to); }
+                PiMask promoted{ MY.piPromoted(from, officer, to) }; // promoted piece index can differ from pawn piece index
+                updateSliderAttacks<My>(MY.affectedBy(from, to) | promoted, OP.affectedBy(~from, ~to));
+                if constexpr (Flags & WithEval) { accumulator.promote(from, officer, to); }
                 return true; // end of pawn promotion move without capture
             }
         } // promotion or not
@@ -244,15 +244,15 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
         // king move is special case as it affects castling rights
         bool shouldResetZHash = false;
         if constexpr (Flags & WithZobrist) {
-            for (Pi rook : MY.castlingRooks()) [[unlikely]] {
-                zobrist_.castling(MY.sq(rook));
+            for (Pi piRook : MY.castlingRooks()) [[unlikely]] {
+                zobrist_.castling(MY.sq(piRook));
                 zHash_ = {}; shouldResetZHash = true; // king move changed castling rights
             }
             zobrist_.move(King, from, to);
         }
 
         if (OP.has(~to)) {
-            NonKingType captured{*OP.typeAt(~to)};
+            NonKingPiece captured{*OP.pieceAt(~to)};
             if constexpr (Flags & WithZobrist) {
                 if (OP.isCastling(~to)) [[unlikely]] { zobrist_.opCastling(~to); } // captured the rook with castling right
                 zobrist_.opCapture(captured, ~to);
@@ -262,7 +262,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
 
             OP.capture(~to);
             OP.setOpKing(~to);
-            MY.move(Pi{TheKing}, from, to);
+            MY.move(PiKing, from, to);
             MY.updateMovedKing(to);
             updateSliderAttacks<My>(MY.affectedBy(from)); // king cannot affect enemy attacks
             if constexpr (Flags & WithEval) { accumulator.moveKing(*this, from, to, captured); }
@@ -273,7 +273,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
                 rule50_.next(); // zHash_ kept unless king move affected castling rights
             }
 
-            MY.move(Pi{TheKing}, from, to);
+            MY.move(PiKing, from, to);
             MY.updateMovedKing(to);
             OP.setOpKing(~to);
             updateSliderAttacks<My>(MY.affectedBy(from, to)); // king cannot affect enemy attacks
@@ -295,7 +295,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
             Square rookTo{CastlingRules::castlingRookTo(kingFrom, rookFrom)};
 
             if constexpr (Flags & WithZobrist) {
-                for (Pi rook : MY.castlingRooks()) [[likely]] { zobrist_.castling(MY.sq(rook)); }
+                for (Pi piRook : MY.castlingRooks()) [[likely]] { zobrist_.castling(MY.sq(piRook)); }
                 zobrist_.castle(kingFrom, kingTo, rookFrom, rookTo);
                 flipPrefetch();
                 rule50_.next(); zHash_ = {}; // castling holds rule50, but not ZHash
@@ -319,11 +319,11 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
         }
     }
 
-    PromoType promoType{*MY.typeOf(pi)}; // officers: Q, R, B, N
-    if constexpr (Flags & WithZobrist) { zobrist_.move(promoType, from, to); }
+    Officer officer{*MY.piece(pi)}; // officers: Q, R, B, N
+    if constexpr (Flags & WithZobrist) { zobrist_.move(officer, from, to); }
 
     if (OP.has(~to)) {
-        NonKingType captured{*OP.typeAt(~to)};
+        NonKingPiece captured{*OP.pieceAt(~to)};
         if constexpr (Flags & WithZobrist) {
             if (OP.isCastling(~to)) { zobrist_.opCastling(~to); } // captured the rook with castling right
             zobrist_.opCapture(captured, ~to);
@@ -332,9 +332,9 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
         }
 
         OP.capture(~to);
-        MY.move(pi, promoType, from, to);
+        MY.move(pi, officer, from, to);
         updateSliderAttacks<My>(MY.affectedBy(from) | PiMask{pi}, OP.affectedBy(~from));
-        if constexpr (Flags & WithEval) { accumulator.move(promoType, from, to, captured); }
+        if constexpr (Flags & WithEval) { accumulator.move(officer, from, to, captured); }
         return true; // end of officer's capture
     } else {
         if constexpr (Flags & WithZobrist) {
@@ -342,9 +342,9 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
             rule50_.next(); // zHash_ kept, unless moved rook with castling right
         }
 
-        MY.move(pi, promoType, from, to);
+        MY.move(pi, officer, from, to);
         updateSliderAttacks<My>(MY.affectedBy(from, to), OP.affectedBy(~from, ~to));
-        if constexpr (Flags & WithEval) { accumulator.move(promoType, from, to); }
+        if constexpr (Flags & WithEval) { accumulator.move(officer, from, to); }
         return shouldResetZHash; // end of officers's noncapture move
     }
 }
