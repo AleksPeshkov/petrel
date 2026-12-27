@@ -267,7 +267,7 @@ void PositionSide::updateSlidersCheckers(PiMask affectedSliders, Bb occupiedBb) 
 void PositionSide::setEnPassantVictim(Square ep) {
     assert (isPawn(ep));
     assert (ep.isOn(Rank4));
-    assert (!hasEnPassant() || traits.isEnPassant(pi(ep)));
+    assert (!enPassantPawns() || traits.isEnPassant(pi(ep)));
     traits.setEnPassant(pi(ep));
 }
 
@@ -278,14 +278,14 @@ void PositionSide::setEnPassantKiller(Square from) {
 }
 
 void PositionSide::clearEnPassantVictim() {
-    assert (hasEnPassant());
+    assert (enPassantPawns());
     assert (traits.enPassantPawns().isSingleton());
     assert (traits.enPassantPawns() <= squares.any(Rank4));
     traits.clearEnPassants();
 }
 
 void PositionSide::clearEnPassantKillers() {
-    assert (hasEnPassant());
+    assert (enPassantPawns());
     assert (traits.enPassantPawns() <= squares.any(Rank5));
     traits.clearEnPassants();
 }

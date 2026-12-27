@@ -33,8 +33,8 @@ void Position::setLegalEnPassant(Square ep) {
 
     assert (ep.isOn(Rank4));
     assert (MY.isPawn(ep));
-    assert (!MY.hasEnPassant());
-    assert (!OP.hasEnPassant());
+    assert (!MY.enPassantPawns());
+    assert (!OP.enPassantPawns());
 
     Square to{ep.file(), Rank3}; // attacking pawn destination square
 
@@ -139,7 +139,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
     assert (!MY.checkers());
     OP.clearCheckers();
 
-    if (OP.hasEnPassant()) [[unlikely]] {
+    if (OP.enPassantPawns()) [[unlikely]] {
         if (MY.isPawn(from) && from.isOn(Rank5) && to.isOn(Rank5)) [[unlikely]] {
             // en passant capture encoded as the pawn captures the pawn
             Square ep{to};
@@ -166,8 +166,8 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
         MY.clearEnPassantKillers(); // can be two
         OP.clearEnPassantVictim();
     }
-    assert (!OP.hasEnPassant());
-    assert (!MY.hasEnPassant());
+    assert (!OP.enPassantPawns());
+    assert (!MY.enPassantPawns());
 
     if (MY.isPawn(from)) [[unlikely]] {
         if constexpr (Flags & WithZobrist) {
@@ -196,7 +196,7 @@ bool Position::makeMove(Square from, Square to, auto&& flipPrefetch) {
                     updateSliderAttacks<My>(MY.affectedBy(from, to), OP.affectedBy(~from, ~to));
                     setLegalEnPassant<My>(to); //TRICK: updateSliderAttacks<My>() needed before
                     if constexpr (Flags & WithZobrist) {
-                        if (MY.hasEnPassant()) [[unlikely]] {
+                        if (MY.enPassantPawns()) [[unlikely]] {
                             zobrist_.enPassant(MY.sqEnPassant());
                         }
                         flipPrefetch();

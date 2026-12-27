@@ -100,10 +100,7 @@ public:
     constexpr bool isPromotable(Pi pi) const { assertOk(pi); return traits.isPromotable(pi); } // is pawn and on the 7th rank
 
     constexpr PiMask enPassantPawns() const { return traits.enPassantPawns(); }
-    constexpr bool isEnPassant(Pi pi) const { return traits.isEnPassant(pi); }
-    constexpr bool hasEnPassant() const { return bool{ enPassantPawns() }; }
     constexpr Square sqEnPassant() const { Square ep{sq(traits.piEnPassant())}; assert (ep.isOn(Rank4)); return ep; }
-    constexpr File fileEnPassant() const { return sqEnPassant().file(); }
 
     constexpr const auto& attacks() const { return attacks_; }
     PiMask attackersTo(Square sq) const { return attacks_.piMask(sq); }

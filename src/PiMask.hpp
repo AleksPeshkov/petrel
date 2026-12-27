@@ -380,7 +380,6 @@ public:
     constexpr Pi piEnPassant() const { Pi pi = enPassantPawns().pi(); return pi; }
     constexpr bool isEnPassant(Pi pi) const { return has(pi, EnPassants); }
     constexpr void setEnPassant(Pi pi) { add(pi, EnPassants); }
-    constexpr void clearEnPassant(Pi pi) { assert (isEnPassant(pi)); clear(pi, EnPassants); }
     constexpr void clearEnPassants() { clear(EnPassants); }
 
     constexpr PiMask pinners() const { return any(Pinners); }

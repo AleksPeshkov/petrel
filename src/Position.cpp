@@ -32,7 +32,7 @@ void Position::makeNullMove(const Position& parent) {
     occupied_[Op] = parent.occupied_[My];
 
     // clear en passant status from the previous move
-    if (MY.hasEnPassant()) {
+    if (MY.enPassantPawns()) {
         zobrist_.opEnPassant(MY.sqEnPassant());
         OP.clearEnPassantKillers();
         MY.clearEnPassantVictim();
@@ -98,7 +98,7 @@ Zobrist Position::generateZobrist() const {
     constexpr Side::_t Op{~My};
 
     Zobrist z{generateZobrist<My>(), generateZobrist<Op>()};
-    if (OP.hasEnPassant()) { z.opEnPassant(OP.sqEnPassant()); }
+    if (OP.enPassantPawns()) { z.opEnPassant(OP.sqEnPassant()); }
 
     return z;
 }

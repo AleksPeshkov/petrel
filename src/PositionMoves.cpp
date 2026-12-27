@@ -4,10 +4,10 @@ template <Side::_t My>
 void PositionMoves::generateEnPassantMoves() {
     constexpr Side::_t Op{~My};
 
-    assert (MY.hasEnPassant());
-    assert (OP.hasEnPassant());
+    assert (MY.enPassantPawns());
+    assert (OP.enPassantPawns());
 
-    File file = OP.fileEnPassant();
+    File file = OP.sqEnPassant().file();
     assert (MY.enPassantPawns() <= ( MY.pawns() & MY.attackersTo(Square{file, Rank6}) ));
     for (Pi pi : MY.enPassantPawns()) {
         moves_.add(pi, Square{file, Rank5});
@@ -128,7 +128,7 @@ void PositionMoves::generateCheckEvasions() {
         populateUnderpromotions<My>();
 
         // trust out legal enpassant flag
-        if (MY.hasEnPassant()) { assert (OP.enPassantPawns() == checkers); generateEnPassantMoves<My>(); }
+        if (MY.enPassantPawns()) { assert (OP.enPassantPawns() == checkers); generateEnPassantMoves<My>(); }
     }
 
     generateLegalKingMoves<My>();
@@ -165,7 +165,7 @@ void PositionMoves::generateMoves() {
     populateUnderpromotions<My>();
 
     // trust out legal enpassant flag
-    if (MY.hasEnPassant()) { generateEnPassantMoves<My>(); }
+    if (MY.enPassantPawns()) { generateEnPassantMoves<My>(); }
 
     generateLegalKingMoves<My>();
 }

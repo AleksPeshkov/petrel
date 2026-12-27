@@ -448,9 +448,9 @@ public:
         op{side}, enPassantRank{colorToMove_.is(White) ? Rank6 : Rank3} {}
 
     friend ostream& operator << (ostream& os, const EnPassantToFen& enPassant) {
-        if (!enPassant.op.hasEnPassant()) { return os << '-'; }
+        if (!enPassant.op.enPassantPawns()) { return os << '-'; }
 
-        return os << Square{enPassant.op.fileEnPassant(), enPassant.enPassantRank};
+        return os << Square{enPassant.op.sqEnPassant().file(), enPassant.enPassantRank};
     }
 };
 
@@ -560,7 +560,7 @@ istream& UciPosition::readMove(istream& is, Square& from, Square& to) const {
             return is;
         }
 
-        if (from.isOn(Rank5) && OP.hasEnPassant() && OP.fileEnPassant().is(to.file())) {
+        if (from.isOn(Rank5) && OP.enPassantPawns() && OP.sqEnPassant().file().is(to.file())) {
             to = Square{to.file(), Rank5};
             return is;
         }
