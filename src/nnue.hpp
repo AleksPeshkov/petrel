@@ -89,7 +89,8 @@ inline i64_t hadd_i64(i64x4_t sum4) {
 }
 
 struct CACHE_ALIGN Nnue {
-    struct FeatureIndex : ::Index<FeatureIndex, 2*6*64> { using Index::Index;
+    struct FeatureIndex : ::Index<FeatureIndex, 2*6*64> {
+        explicit FeatureIndex (_t n = {}) : Index{n} {}
         constexpr FeatureIndex (Side side, Piece piece, Square sq)
             : Index{ (+side * 6*64) + (+piece * 64) + (+sq) }
         {}

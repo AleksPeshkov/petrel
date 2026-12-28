@@ -3,11 +3,18 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iomanip>
 #include <ranges>
-
 #include "bitops.hpp"
 #include "io.hpp"
+
+// continue or stop search
+enum class ReturnStatus {
+    Continue, // continue search normally
+    Stop,     // stop current search (timeout or other termination reason)
+    Cutoff,   // prune current node search (futility or beta cutoff)
+};
+#define RETURN_IF_STOP(visitor) { if (visitor == ReturnStatus::Stop) { return ReturnStatus::Stop; } } ((void)0)
+#define RETURN_CUTOFF(visitor) { ReturnStatus status = visitor; if (status != ReturnStatus::Continue) { return status; }} ((void)0)
 
 template <typename T>
 concept enum_or_integral = std::is_enum_v<T> || std::is_integral_v<T>;
@@ -82,7 +89,6 @@ public:
     constexpr bool isOk() const { return isOk(v_); }
     constexpr void assertOk() const { assert (isOk()); }
 
-    constexpr Index () : v_{} {}
     constexpr explicit Index (_t i) : v_{i} {} // can be invalid default value
 
     constexpr int operator + () const { assertOk(); return +v_; } // static_cast<int>
@@ -107,118 +113,65 @@ public:
     friend constexpr auto operator <=> (Arg a, Arg b) { return +a <=> +b; }
 };
 
-template <typename Enum>
-struct CharMap {
-    static constexpr io::czstring The_string = nullptr;
+// search tree distance in halfmoves
+struct Ply : Index<Ply, 64> {
+    static_assert(last() >= 2);
+    constexpr explicit Ply(_t n) : Index{std::clamp(n, 0, last())} {  assertOk(); }
+    friend constexpr Ply operator""_ply(unsigned long long);
+    friend constexpr Ply operator + (Ply a, Ply b) { return Ply{a.v_ + b.v_}; }
+    friend constexpr Ply operator - (Ply a, Ply b) { return Ply{a.v_ - b.v_}; }
+    friend constexpr Ply operator * (Ply a, int n) { return Ply{a.v_ * n}; }
+    friend constexpr Ply operator / (Ply a, int n) { return Ply{a.v_ / n}; }
+
+    friend ostream& operator << (ostream& os, Ply ply) { return os << ply.v_; }
 };
+constexpr Ply MaxPly{Ply::last()}; // Ply is limited to [0 .. MaxPly]
+constexpr Ply operator""_ply(unsigned long long n) { return Ply{static_cast<Ply::_t>(n)}; }
 
-// Index with character I/O
-template <class self_type, int _Size, typename value_type = int>
-class IndexChar : public Index<self_type, _Size, value_type> {
-    using Base = Index<self_type, _Size, value_type>;
-    using Self = self_type;
-
-    static constexpr io::czstring The_string = CharMap<value_type>::The_string;
-
-    static_assert (The_string != nullptr, "CharMap<Enum> must be specialized with a valid string");
-
-    static_assert ([] {
-        // Ensure at least _Size non-null characters
-        for (int i = 0; i < _Size; ++i)
-            if (The_string[i] == '\0')
-                return false;
-        return true;
-    }(), "CharMap string must have at least _Size non-null characters");
-
-    static_assert ([] {
-        // Ensure first _Size characters are unique
-        for (int i = 0; i < _Size; ++i)
-            for (int j = i + 1; j < _Size; ++j)
-                if (The_string[i] == The_string[j])
-                    return false;
-        return true;
-    }(), "CharMap string must have unique characters in first _Size positions");
-
-protected:
-    using Base::v_;
-
+// number of halfmoves without capture or pawn move
+class Rule50 {
 public:
-    using typename Base::_t;
-    constexpr IndexChar () : Base{} {}
-    constexpr explicit IndexChar (_t i) : Base{i} {}
-    using Base::assertOk;
+    using _t = int;
+    _t v_;
+    static constexpr int Draw = 100;
+    static constexpr bool isOk(int n) { return 0 <= n && n <= Draw; }
 
-    constexpr io::char_type to_char() const { return The_string[v_]; }
-    friend ostream& operator << (ostream& os, Self index) { return os << index.to_char(); }
+    constexpr Rule50() : v_{0} {}
+    constexpr void next() { v_ = v_ < Draw ? v_ + 1 : Draw; }
+    constexpr bool isDraw() const { return v_ == Draw; }
 
-    constexpr bool from_char(io::char_type c) {
-        const auto* begin = The_string;
-        const auto* end = begin + _Size;
-        const auto* p = std::find(begin, end, c);
-        if (p == end) return false;
-        v_ = static_cast<_t>(p - begin);
-        assertOk();
-        assert (c == to_char());
-        return true;
-    }
+    friend constexpr bool operator == (Rule50 rule50, Ply ply) { return rule50.v_ == +ply; }
+    friend constexpr auto operator <=> (Rule50 rule50, Ply ply) { return rule50.v_ <=> +ply; }
 
-    friend istream& operator >> (istream& is, Self& index) {
-        io::char_type c{};
-        if (is.get(c)) {
-            if (!index.from_char(c)) { io::fail_char(is); }
-        }
-        return is;
-    }
+    friend ostream& operator << (ostream& os, Rule50 rule50) { return os << rule50.v_; }
+
 };
+
+enum side_to_move_enum {
+    My, // side to move
+    Op, // not side to move
+};
+constexpr side_to_move_enum operator ~ (side_to_move_enum side) { return static_cast<side_to_move_enum>(side ^ 1); }
+struct Side : Index<Side, 2, side_to_move_enum> { constexpr Side (_t v) : Index{v} {} };
+
+enum chess_variant_enum { Orthodox, Chess960 };
+struct ChessVariant : Index<ChessVariant, 2, chess_variant_enum> { constexpr ChessVariant(_t v) : Index{v} {} };
+
+enum piece_index_enum : u8_t { PiKing = 0 }; // king index is always 0
+struct Pi : Index<Pi, 16, piece_index_enum> { constexpr Pi (_t pi) : Index{pi} {} };
 
 enum file_enum { FileH, FileG, FileF, FileE, FileD, FileC, FileB, FileA, };
 struct File : Index<File, 8, file_enum> {
-    constexpr File (File::_t file = FileA) : Index{file} {}
-
-    constexpr io::char_type to_char() const { return static_cast<io::char_type>('h' - v_); }
-    friend ostream& operator << (ostream& os, File file) { return os << file.to_char(); }
-
-    bool from_char(io::char_type c) {
-        if (!('a' <= c && c <= 'h')) { return false; }
-        File file{ static_cast<File::_t>('h' - c) };
-        v_ = *file;
-        return true;
-    }
-
-    friend istream& operator >> (istream& is, File& file) {
-        io::char_type c{};
-        if (is.get(c)) {
-            if (!file.from_char(c)) { io::fail_char(is); }
-        }
-        return is;
-    }
-
+    static constexpr std::string_view chars = "hgfedcba";
+    constexpr File (_t file) : Index{file} {}
     static constexpr auto a_to_h() { return ::range<File>() | std::views::reverse; }
 };
 
 enum rank_enum { Rank8, Rank7, Rank6, Rank5, Rank4, Rank3, Rank2, Rank1, };
 struct Rank : Index<Rank, 8, rank_enum> {
-    constexpr Rank (Rank::_t rank = Rank1) : Index{rank} {}
-
-    constexpr Rank forward() const { return static_cast<Rank::_t>(v_ + Rank2 - Rank1); }
-
-    constexpr io::char_type to_char() const { return static_cast<io::char_type>('8' - v_); }
-    friend ostream& operator << (ostream& os, Rank rank) { return os << rank.to_char(); }
-
-    bool from_char(io::char_type c) {
-        if (!('1' <= c && c <= '8')) { return false; }
-        Rank rank{ static_cast<Rank::_t>('8' - c) };
-        v_ = *rank;
-        return true;
-    }
-
-    friend istream& operator >> (istream& is, Rank& rank) {
-        io::char_type c{};
-        if (is.get(c)) {
-            if (!rank.from_char(c)) { io::fail_char(is); }
-        }
-        return is;
-    }
+    static constexpr std::string_view chars = "87654321";
+    constexpr Rank (_t rank) : Index{rank} {}
+    constexpr Rank forward() const { return static_cast<_t>(v_ + Rank2 - Rank1); }
 };
 
 enum direction_enum { FileDir, RankDir, DiagonalDir, AntidiagDir };
@@ -274,60 +227,21 @@ public:
     constexpr Bb bbDiagonal() const; // BitBoard of the diagonal of the square (excluding the square itself)
     constexpr Bb bbAntidiag() const; // BitBoard of the antidiagonal of the square (excluding the square itself)
     constexpr Bb bbDirection(Direction) const; // BitBoard of the direction of the square (excluding the square itself)
-
-    friend ostream& operator << (ostream& os, Square sq) { return os << sq.file() << sq.rank(); }
 };
-
-// search tree distance in halfmoves
-struct Ply : Index<Ply, 64> {
-    static_assert(last() >= 2);
-    constexpr explicit Ply(_t n) : Index{std::clamp(n, 0, last())} {  assertOk(); }
-    friend constexpr Ply operator""_ply(unsigned long long);
-    friend constexpr Ply operator + (Ply a, Ply b) { return Ply{a.v_ + b.v_}; }
-    friend constexpr Ply operator - (Ply a, Ply b) { return Ply{a.v_ - b.v_}; }
-    friend constexpr Ply operator * (Ply a, int n) { return Ply{a.v_ * n}; }
-    friend constexpr Ply operator / (Ply a, int n) { return Ply{a.v_ / n}; }
-
-    friend ostream& operator << (ostream& os, Ply ply) { return os << ply.v_; }
-
-    friend istream& operator >> (istream& is, Ply& ply) {
-        _t n{};
-        auto before = is.tellg();
-        is >> n;
-        if (!is || !isOk(n)) { return io::fail_pos(is, before); }
-        ply = Ply{n};
-        return is;
-    }
-};
-constexpr Ply MaxPly{Ply::last()}; // Ply is limited to [0 .. MaxPly]
-constexpr Ply operator""_ply(unsigned long long n) { return Ply{static_cast<Ply::_t>(n)}; }
 
 enum color_enum { White, Black };
-template <> struct CharMap<color_enum> { static constexpr io::czstring The_string = "wb"; };
-struct Color : public IndexChar<Color, 2, color_enum> {
-    constexpr Color(_t v) : IndexChar{v} {}
+struct Color : Index<Color, 2, color_enum> {
+    static constexpr std::string_view chars = "wb";
+    constexpr Color (_t v) : Index{v} {}
     constexpr Color operator ~ () const { return static_cast<_t>(v_ ^ Color::mask()); }
-
-    // color from ply distance
-    constexpr Color ply(Ply ply) const { return static_cast<_t>(v_ ^ (+ply & Color::mask())); }
+    constexpr Color ply(Ply ply) const { return static_cast<_t>(v_ ^ (+ply & Color::mask())); } // color from ply distance
 };
-
-enum side_to_move_enum {
-    My, // side to move
-    Op, // not side to move
-};
-constexpr side_to_move_enum operator ~ (side_to_move_enum side) { return static_cast<side_to_move_enum>(side ^ 1); }
-struct Side : Index<Side, 2, side_to_move_enum> { constexpr Side (_t v) : Index{v} {} };
-
-enum chess_variant_enum { Orthodox, Chess960 };
-struct ChessVariant : Index<ChessVariant, 2, chess_variant_enum> { constexpr ChessVariant(_t v) : Index{v} {} };
 
 enum castling_side_enum { KingSide, QueenSide };
-template <> struct CharMap<castling_side_enum> { static constexpr io::czstring The_string = "kq"; };
-struct CastlingSide : IndexChar<CastlingSide, 2, castling_side_enum> { using IndexChar::IndexChar; };
-
-enum piece_index_enum : u8_t { PiKing = 0 }; // king index is always 0
-struct Pi : Index<Pi, 16, piece_index_enum> { constexpr Pi (_t pi) : Index{pi} {} };
+struct CastlingSide : Index<CastlingSide, 2, castling_side_enum> {
+    static constexpr std::string_view chars = "kq";
+    constexpr CastlingSide(_t v) : Index{v} {}
+};
 
 enum piece_type_enum {
     Queen = 0,
@@ -337,7 +251,6 @@ enum piece_type_enum {
     Pawn = 4,
     King = 5,
 };
-template <> struct CharMap<piece_type_enum> { static constexpr io::czstring The_string = "qrbnpk"; };
 
 // Queen, Rook, Bishop
 struct Slider : Index<Slider, 3, piece_type_enum> {
@@ -345,8 +258,9 @@ struct Slider : Index<Slider, 3, piece_type_enum> {
 };
 
 // Queen, Rook, Bishop, Knight
-struct Officer : IndexChar<Officer, 4, piece_type_enum> {
-    constexpr Officer (_t officer) : IndexChar{officer} {}
+struct Officer : Index<Officer, 4, piece_type_enum> {
+    static constexpr std::string_view chars = "qrbn";
+    constexpr Officer (_t officer) : Index{officer} {}
 };
 
  // Queen, Rook, Bishop, Knight, Pawn
@@ -355,11 +269,12 @@ struct NonKingPiece : Index<NonKingPiece, 5, piece_type_enum> {
 };
 
 // Queen, Rook, Bishop, Knight, Pawn, King
-struct Piece : IndexChar<Piece, 6, piece_type_enum> {
-    constexpr Piece (_t piece_type) : IndexChar{piece_type} {}
-    constexpr Piece (Slider slider) : IndexChar{*slider} {}
-    constexpr Piece (Officer officer) : IndexChar{*officer} {}
-    constexpr Piece (NonKingPiece nonKing) : IndexChar{*nonKing} {}
+struct Piece : Index<Piece, 6, piece_type_enum> {
+    static constexpr std::string_view chars = "qrbnpk";
+    constexpr Piece (_t piece_type) : Index{piece_type} {}
+    constexpr Piece (Slider slider) : Index{*slider} {}
+    constexpr Piece (Officer officer) : Index{*officer} {}
+    constexpr Piece (NonKingPiece nonKing) : Index{*nonKing} {}
 };
 
 constexpr bool isSlider(piece_type_enum piece_type) { return piece_type < Knight; } // Queen, Rook, Bishop
@@ -370,15 +285,6 @@ constexpr Rank rankOf(Officer officer) { return static_cast<Rank::_t>(*officer);
 
 // decoding promoted piece type from move destination square rank
 constexpr Officer officerFrom(Rank rank) { return Officer{static_cast<Officer::_t>(*rank)}; }
-
-// continue or stop search
-enum class ReturnStatus {
-    Continue, // continue search normally
-    Stop,     // stop current search (timeout or other termination reason)
-    Cutoff,   // prune current node search (futility or beta cutoff)
-};
-#define RETURN_IF_STOP(visitor) { if (visitor == ReturnStatus::Stop) { return ReturnStatus::Stop; } } ((void)0)
-#define RETURN_CUTOFF(visitor) { ReturnStatus status = visitor; if (status != ReturnStatus::Continue) { return status; }} ((void)0)
 
 enum move_type_enum { MoveSpecial, MoveRB, MoveQN, MoveKing };
 struct MoveType : Index<MoveType, 4, move_type_enum> { using Index::Index; };
@@ -530,16 +436,6 @@ public:
     friend constexpr _t operator & (Z a, _t b) { return a.v_ & b; }
 
     [[nodiscard]] friend constexpr bool operator == (Z a, Z b) { return a.v_ == b.v_; }
-
-    friend ostream& operator << (ostream& os, Z z) {
-        auto flags = os.flags();
-
-        os << " [" << std::hex << std::setw(16) << std::setfill('0') << "]";
-        os << z.v_;
-
-        os.flags(flags);
-        return os;
-    }
 };
 
 static_assert (Z{Z::EnPassant, A4} == Z{Pawn, A8});

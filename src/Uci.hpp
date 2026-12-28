@@ -18,7 +18,7 @@ class UciPosition : public PositionMoves {
     istream& readBoard(istream&);
     istream& readCastling(istream&);
     istream& readEnPassant(istream&);
-    istream& readMove(istream&, Square&, Square&) const;
+    std::optional<std::pair<Square, Square>> readMove(istream&) const;
 
 public:
     void readFen(istream&);

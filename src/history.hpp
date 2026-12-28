@@ -138,7 +138,7 @@ class CACHE_ALIGN PrincipalVariation {
     // final PV size + triangular arrays of subPVs (including final null moves)
     static constexpr auto triangularArraySize = Ply::size() + Ply::size()*(Ply::size()+1) / 2;
 public:
-    struct Index : ::Index<Index, triangularArraySize> { using ::Index<Index, triangularArraySize>::Index; };
+    struct Index : ::Index<Index, triangularArraySize> { constexpr Index (_t v = {}) : ::Index<Index, triangularArraySize>(v) {} };
 
 private:
     array<Move, Index> pv_;

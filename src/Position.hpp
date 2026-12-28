@@ -16,35 +16,6 @@
 
 #define OP_OCCUPIED occupied(Op)
 
-// number of halfmoves without capture or pawn move
-class Rule50 {
-    using _t = int;
-    _t v_;
-    static constexpr int Draw = 100;
-    static constexpr bool isOk(int n) { return 0 <= n && n <= Draw; }
-
-public:
-    constexpr Rule50() : v_{0} {}
-    constexpr void next() { v_ = v_ < Draw ? v_ + 1 : Draw; }
-    constexpr bool isDraw() const { return v_ == Draw; }
-
-    friend constexpr bool operator == (Rule50 rule50, Ply ply) { return rule50.v_ == +ply; }
-    friend constexpr auto operator <=> (Rule50 rule50, Ply ply) { return rule50.v_ <=> +ply; }
-
-    friend ostream& operator << (ostream& os, Rule50 rule50) { return os << rule50.v_; }
-
-    friend istream& operator >> (istream& is, Rule50& rule50) {
-        auto before = is.tellg();
-
-        _t n{};
-        is >> n;
-        if (!is || !isOk(n)) { return io::fail_pos(is, before); }
-
-        rule50.v_ = n;
-        return is;
-    }
-};
-
 class Zobrist {
     Z v_;
 

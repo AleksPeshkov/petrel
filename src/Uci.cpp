@@ -1,4 +1,8 @@
+#include <cctype>
+#include <iomanip>
+#include <optional>
 #include <set>
+#include <type_traits>
 #include "perft.hpp"
 #include "search.hpp"
 #include "Position_impl.hpp"
@@ -17,9 +21,9 @@ ostream& app_version(ostream& os) {
 #ifdef GIT_DATE
     os << ' ' << GIT_DATE;
 #else
-    char year[] {__DATE__[7], __DATE__[8], __DATE__[9], __DATE__[10], '\0'};
+    constexpr char year[] {__DATE__[7], __DATE__[8], __DATE__[9], __DATE__[10], '\0'};
 
-    char month[] {
+    constexpr char month[] {
         (__DATE__[0] == 'O' && __DATE__[1] == 'c' && __DATE__[2] == 't') ? '1' :
         (__DATE__[0] == 'N' && __DATE__[1] == 'o' && __DATE__[2] == 'v') ? '1' :
         (__DATE__[0] == 'D' && __DATE__[1] == 'e' && __DATE__[2] == 'c') ? '1' : '0',
@@ -40,7 +44,7 @@ ostream& app_version(ostream& os) {
         '\0'
     };
 
-    char day[] {((__DATE__[4] == ' ') ? '0' : __DATE__[4]), __DATE__[5], '\0'};
+    constexpr char day[] {((__DATE__[4] == ' ') ? '0' : __DATE__[4]), __DATE__[5], '\0'};
 
     os << ' ' << year << '-' << month << '-' << day;
 #endif
@@ -60,24 +64,21 @@ ostream& app_version(ostream& os) {
     return os;
 }
 
-istream& fail(istream& is) {
-    is.setstate(std::ios::failbit);
-    return is;
-}
+constexpr istream& fail(istream& is) { is.setstate(std::ios::failbit); return is; }
+constexpr istream& fail_char(istream& is) { is.unget(); return io::fail(is); }
+static inline istream& fail_pos(istream& is, std::streampos here) { is.clear(); is.seekg(here); return io::fail(is); }
+static inline istream& fail_rewind(istream& is) { return fail_pos(is, 0); }
 
-istream& fail_char(istream& is) {
-    is.unget();
-    return fail(is);
-}
+using uchar_type = std::make_unsigned_t<char_type>;
+constexpr bool isalpha(char_type c) { return std::isalpha(static_cast<uchar_type>(c)); }
+constexpr bool isupper(char_type c) { return std::isupper(static_cast<uchar_type>(c)); }
+constexpr bool isspace(char_type c) { return std::isspace(static_cast<uchar_type>(c)); }
 
-istream& fail_pos(istream& is, std::streampos here) {
-    is.clear();
-    is.seekg(here);
-    return fail(is);
-}
+constexpr char_type tolower(char_type c) { return static_cast<char_type>(std::tolower(static_cast<uchar_type>(c))); }
+constexpr char_type toupper(char_type c) { return static_cast<char_type>(std::toupper(static_cast<uchar_type>(c))); }
 
-istream& fail_rewind(istream& is) {
-    return fail_pos(is, 0);
+constexpr bool is_token_end(istream& is) {
+    auto peek = is.peek(); return peek == istream::traits_type::eof() || io::isspace(peek);
 }
 
 /// @brief Matches a case-insensitive token pattern in the input stream, ignoring whitespace.
@@ -92,39 +93,119 @@ bool consume(istream& is, czstring token) {
     auto state = is.rdstate();
     auto before = is.tellg();
 
-    using std::isspace;
     do {
         // skip leading whitespace
-        while (isspace(*token)) { ++token; }
+        while (io::isspace(*token)) { ++token; }
         is >> std::ws;
 
         // case insensitive match each character until end of token string (whitespace or \0)
-        while (!isspace(*token)
-            && std::tolower(*token) == std::tolower(is.peek())
+        while (!io::isspace(*token)
+            && io::tolower(*token) == io::tolower(is.peek())
         ) {
             ++token;
             is.ignore();
         }
     // continue matching the next word in the token (if present)
-    } while (isspace(*token) && isspace(is.peek()));
+    } while (io::isspace(*token) && io::is_token_end(is));
 
     // ensure the token and the last stream word ended at the same time
-    if (*token == '\0'
-        && (isspace(is.peek()) || is.eof())
-    ) {
-        // success: stream is advanced past the matched token
-        return true;
+    if (*token != '\0' || !io::is_token_end(is)) {
+        // failure: restore stream state
+        is.seekg(before);
+        is.clear(state);
+        return false;
     }
 
-    // failure: restore stream state
-    is.seekg(before);
-    is.clear(state);
-    return false;
+    // success: stream is advanced past the matched token
+    return true;
 }
 
+consteval bool has_unique_chars(std::string_view sv) {
+    for (size_t i = 0; i < sv.size(); ++i)
+        if (sv.find(sv[i], i + 1) != std::string_view::npos)
+            return false;
+    return true;
+}
+
+template <typename Index>
+concept CharIndex = IndexLike<Index> && requires {
+    { Index::chars } -> std::convertible_to<std::string_view>;
+    requires std::string_view{Index::chars}.size() == Index::size();
+    requires has_unique_chars(Index::chars);
+};
+
+template <CharIndex Index>
+constexpr std::optional<Index> from_char(char_type c) {
+    auto pos = std::string_view{Index::chars}.find(c);
+    if (pos == std::string_view::npos) { return std::nullopt; }
+    return Index{ static_cast<typename Index::_t>(pos) };
+}
+
+template <CharIndex Index>
+constexpr char_type to_char(Index index) {
+    return std::string_view{Index::chars}[+index];
+}
+
+template <CharIndex Index>
+constexpr char_type to_char(Index index, Color color) {
+    auto c = to_char(index);
+    return color.is(White) ? toupper(c) : c;
+}
+
+template <CharIndex Index>
+constexpr std::optional<Index> read(istream& is) {
+    char_type c{};
+    if (!is.get(c)) { return std::nullopt; }
+    auto parsed = from_char<Index>(c);
+    if (!parsed) { fail_char(is); return std::nullopt; }
+    return parsed;
+}
+
+template <CharIndex Index>
+constexpr std::optional<std::pair<Index, Color>> read_colored(istream& is) {
+    char_type c{};
+    if (!is.get(c)) { return std::nullopt; }
+    if (!isalpha(c)) { fail_char(is); return std::nullopt; }
+
+    Color color{ isupper(c) ? White : Black };
+    auto parsed = from_char<Index>(tolower(c));
+    if (!parsed) { fail_char(is); return std::nullopt;}
+
+    return std::pair{ *parsed, color };
+}
+
+template <typename Index> requires std::same_as<Index, Square>
+std::optional<Square> read(istream& is) {
+    auto before = is.tellg();
+    auto file = read<File>(is);
+    if (!file) { return std::nullopt; }
+    auto rank = read<Rank>(is);
+    if (!rank) { fail_pos(is, before); return std::nullopt; }
+    return Square{*file, *rank};
+}
 } // namespace io
 
 namespace { // anonymous namespace
+
+istream& operator >> (istream& is, Ply& ply) {
+    Ply::_t n{};
+    auto before = is.tellg();
+    is >> n;
+    if (!is || !Ply::isOk(n)) { return io::fail_pos(is, before); }
+    ply = Ply{n};
+    return is;
+}
+
+istream& operator >> (istream& is, Rule50& rule50) {
+    auto before = is.tellg();
+
+    Rule50::_t n{};
+    is >> n;
+    if (!is || !Rule50::isOk(n)) { return io::fail_pos(is, before); }
+
+    rule50.v_ = n;
+    return is;
+}
 
 istream& operator >> (istream& is, TimeInterval& timeInterval) {
     int msecs{};
@@ -134,46 +215,6 @@ istream& operator >> (istream& is, TimeInterval& timeInterval) {
     }
     return is;
 }
-
-ostream& operator << (ostream& os, const TimeInterval& timeInterval) {
-    return os << std::chrono::duration_cast<std::chrono::milliseconds>(timeInterval).count();
-}
-
-template <typename nodes_type, typename duration_type>
-constexpr nodes_type nps(nodes_type nodes, duration_type duration) {
-    return (nodes * duration_type::period::den) / (static_cast<nodes_type>(duration.count()) * duration_type::period::num);
-}
-
-template <typename T> static T mebi(T bytes) { return bytes / (1024 * 1024); }
-template <typename T> static constexpr T permil(T n, T m) { return (n * 1000) / m; }
-
-template <typename T> concept Formattable = requires(const T& t, ostream& os) { t.format(os); };
-template <Formattable F> ostream& operator<<(ostream& os, const F& formattable) { formattable.format(os); return os; }
-
-// apos ' after millions
-struct Mega {
-    u64_t v;
-    ostream& format(ostream& os) const {
-        if (v == 0) return os << '0';
-
-        char buf[28];
-        int idx = 27;
-        buf[idx--] = '\0';
-
-        int digitCount = 0;
-        u64_t n = v;
-        do {
-            if (digitCount != 0 && digitCount % 6 == 0) {
-                buf[idx--] = '\'';
-            }
-            buf[idx--] = '0' + (n % 10);
-            n /= 10;
-            ++digitCount;
-        } while (n);
-
-        return os << &buf[idx + 1];
-    }
-};
 
 // trim trailing whitespace
 void rtrim(std::string& str) {
@@ -190,18 +231,6 @@ void rtrim(std::string& str) {
         // If the string contains only whitespace (or is empty), clear the string
         str.clear();
     }
-}
-
-istream& operator >> (istream& is, Square& sq) {
-    auto before = is.tellg();
-
-    File file; Rank rank;
-    is >> file >> rank;
-
-    if (!is) { return io::fail_pos(is, before); }
-
-    sq = {file, rank};
-    return is;
 }
 
 /** Setup a chess position from a FEN string with chess legality validation */
@@ -237,11 +266,11 @@ istream& read(istream& is, FenToBoard& board) {
 
     for (io::char_type c{}; is.get(c); ) {
         // end of board description field
-        if (std::isblank(c)) {
+        if (io::isspace(c)) {
             break;
         }
 
-        if (std::isalpha(c)) {
+        if (io::isalpha(c)) {
             if (filePos > 7) {
                 io::fail_char(is);
                 io::error("invalid fen: file out of board");
@@ -257,17 +286,17 @@ istream& read(istream& is, FenToBoard& board) {
             File file{static_cast<File::_t>( filePos^7 )};
             Rank rank{static_cast<Rank::_t>( rankPos )};
 
-            Color color{std::isupper(c) ? White : Black};
-            c = static_cast<io::char_type>(std::tolower(c));
+            Color color{io::isupper(c) ? White : Black};
+            c = io::tolower(c);
 
-            Piece piece{Queen};
-            if (!piece.from_char(c)) {
+            auto piece = io::from_char<Piece>(c);
+            if (!piece) {
                 io::fail_char(is);
                 io::error("invalid fen: invalid char");
                 break;
             }
 
-            if (!board.drop(color, piece, {file, rank})) {
+            if (!board.drop(color, *piece, {file, rank})) {
                 io::fail_char(is);
                 break;
             }
@@ -360,6 +389,78 @@ bool FenToBoard::dropPieces(Position& position, Color colorToMove_) {
     return true;
 }
 
+template <io::CharIndex Index>
+ostream& operator << (ostream& os, Index index) { return os << io::to_char(index); }
+
+ostream& operator << (ostream& os, Square sq) { return os << sq.file() << sq.rank(); }
+
+/*
+ostream& operator << (ostream& os, Z z) {
+    auto flags = os.flags();
+
+    os << " [" << std::hex << std::setw(16) << std::setfill('0') << +z << "]";
+
+    os.flags(flags);
+    return os;
+}
+*/
+
+/*
+ostream& operator << (ostream& os, Bb bb) {
+    os << "    a b c d e f g h\n";
+    for (auto rank : range<Rank>()) {
+        os << rank << " |";
+        for (auto file : File::a_to_h()) {
+            Square sq{file, rank};
+            os << " " << (bb.has(sq) ? 'x'  : '.');
+        }
+        os << '\n';
+    }
+    os << "    a b c d e f g h\n";
+    return os;
+}
+*/
+
+ostream& operator << (ostream& os, TimeInterval timeInterval) {
+    return os << std::chrono::duration_cast<std::chrono::milliseconds>(timeInterval).count();
+}
+
+template <typename nodes_type, typename duration_type>
+constexpr nodes_type nps(nodes_type nodes, duration_type duration) {
+    return (nodes * duration_type::period::den) / (static_cast<nodes_type>(duration.count()) * duration_type::period::num);
+}
+
+template <typename T> static T mebi(T bytes) { return bytes / (1024 * 1024); }
+template <typename T> static constexpr T permil(T n, T m) { return (n * 1000) / m; }
+
+template <typename T> concept Formattable = requires(const T& t, ostream& os) { t.format(os); };
+template <Formattable F> ostream& operator << (ostream& os, const F& formattable) { formattable.format(os); return os; }
+
+// apos ' after millions
+struct Mega {
+    u64_t v;
+    ostream& format(ostream& os) const {
+        if (v == 0) return os << '0';
+
+        char buf[28];
+        int idx = 27;
+        buf[idx--] = '\0';
+
+        int digitCount = 0;
+        u64_t n = v;
+        do {
+            if (digitCount != 0 && digitCount % 6 == 0) {
+                buf[idx--] = '\'';
+            }
+            buf[idx--] = '0' + (n % 10);
+            n /= 10;
+            ++digitCount;
+        } while (n);
+
+        return os << &buf[idx + 1];
+    }
+};
+
 class BoardToFen {
     const PositionSide& whitePieces;
     const PositionSide& blackPieces;
@@ -379,7 +480,7 @@ public:
 
                 if (board.whitePieces.has(sq)) {
                     if (emptySqCount != 0) { os << emptySqCount; emptySqCount = 0; }
-                    os << static_cast<io::char_type>(std::toupper( board.whitePieces.pieceAt(sq).to_char() ));
+                    os << io::to_char(board.whitePieces.pieceAt(sq), White);
                     continue;
                 }
 
@@ -405,20 +506,10 @@ class CastlingToFen {
 
     void insert(const PositionSide& positionSide, Color color, ChessVariant chessVariant) {
         for (Pi pi : positionSide.castlingRooks()) {
-            io::char_type castlingSymbol{};
+            auto castlingSymbol = chessVariant.is(Chess960)
+                ? io::to_char(positionSide.sq(pi).file(), color)
+                : io::to_char(CastlingRules::castlingSide(positionSide.sqKing(), positionSide.sq(pi)), color);
 
-            switch (*chessVariant) {
-                case Chess960:
-                    castlingSymbol = positionSide.sq(pi).file().to_char();
-                    break;
-
-                case Orthodox:
-                default:
-                    castlingSymbol = CastlingRules::castlingSide(positionSide.sqKing(), positionSide.sq(pi)).to_char();
-                    break;
-            }
-
-            if (color.is(White)) { castlingSymbol = static_cast<io::char_type>(std::toupper(castlingSymbol)); }
             castlingSet.insert(castlingSymbol);
         }
     }
@@ -476,11 +567,11 @@ ostream& move(ostream& os, Move move, Color colorToMove, ChessVariant chessVaria
         return os;
     }
 
-    Square from{move.from()};
-    Square to{move.to()};
+    Square from{ move.from() };
+    Square to{ move.to() };
 
-    Square uciFrom{isWhite ? from : ~from};
-    Square uciTo{isWhite ? to : ~to};
+    Square uciFrom{ isWhite ? from : ~from };
+    Square uciTo{ isWhite ? to : ~to };
 
     if (!move.isSpecial()) {
         os << uciFrom << uciTo;
@@ -490,7 +581,7 @@ ostream& move(ostream& os, Move move, Color colorToMove, ChessVariant chessVaria
     // pawn promotion
     if (from.isOn(Rank7)) {
         // the type of a promoted pawn piece encoded in place of move to's rank
-        uciTo = {to.file(), isWhite ? Rank8 : Rank1};
+        uciTo = Square{ to.file(), isWhite ? Rank8 : Rank1 };
         os << uciFrom << uciTo << ::officerFrom(to.rank());
         return os;
     }
@@ -498,7 +589,7 @@ ostream& move(ostream& os, Move move, Color colorToMove, ChessVariant chessVaria
     // en passant capture
     if (from.isOn(Rank5) && to.isOn(Rank5)) {
         // en passant capture move internally encoded as pawn captures pawn
-        os << uciFrom << Square{to.file(), isWhite ? Rank6 : Rank3};
+        os << uciFrom << Square{ to.file(), isWhite ? Rank6 : Rank3 };
         return os;
     }
 
@@ -535,86 +626,11 @@ public:
     void flush(bool _flush = true) { The_uci.output(ob.view(), _flush); clear(); }
 
     operator std::ostringstream& () const { return ob; }
-    template <typename T> Output& operator<<(T&& val) { ob << std::forward<T>(val); return *this; }
+    template <typename T> Output& operator << (T&& val) { ob << std::forward<T>(val); return *this; }
 };
 thread_local std::ostringstream Output::ob;
 
 } // anonymous namespace
-
-istream& UciPosition::readMove(istream& is, Square& from, Square& to) const {
-    auto before = is.tellg();
-    is >> from >> to;
-    if (!is) { return io::fail_pos(is, before); }
-
-    if (colorToMove_.is(Black)) { from = ~from; to = ~to; }
-
-    if (!MY.has(from)) { return io::fail_pos(is, before); }
-
-    // convert special moves (castling, promotion, ep) to the internal move format
-    if (MY.isPawn(from)) {
-        if (from.isOn(Rank7)) {
-            Officer promoted{Queen}; // default
-            is >> promoted;
-            is.clear(); // promotion piece is optional
-            to = {to.file(), ::rankOf(promoted)};
-            return is;
-        }
-
-        if (from.isOn(Rank5) && OP.enPassantPawns() && OP.sqEnPassant().file().is(to.file())) {
-            to = {to.file(), Rank5};
-            return is;
-        }
-
-        // else is normal pawn move
-        return is;
-    }
-
-    if (MY.isKing(from)) {
-        if (MY.has(to)) { // Chess960 castling encoding
-            if (!MY.isCastling(to)) { return io::fail_pos(is, before); }
-
-            std::swap(from, to);
-            return is;
-        }
-        if (from.is(E1) && to.is(G1)) {
-            if (!MY.has(H1) || !MY.isCastling(H1)) { return io::fail_pos(is, before); }
-
-            from = H1; to = E1;
-            return is;
-        }
-        if (from.is(E1) && to.is(C1)) {
-            if (!MY.has(A1) || !MY.isCastling(A1)) { return io::fail_pos(is, before); }
-
-            from = A1; to = E1;
-            return is;
-        }
-        // else is normal king move
-    }
-
-    return is;
-}
-
-void UciPosition::playMoves(istream& is, Repetitions& repetitions) {
-    while (is >> std::ws && !is.eof()) {
-        auto before = is.tellg();
-
-        Square from; Square to;
-
-        if (!readMove(is, from, to) || !isPossibleMove(from, to)) {
-            io::fail_pos(is, before);
-            return;
-        }
-
-        Position::makeMove(from, to);
-        generateMoves();
-        colorToMove_ = ~colorToMove_;
-
-        if (rule50() == 0_ply) { repetitions = {}; }
-        repetitions.push(colorToMove_, z());
-
-        if (colorToMove_.is(White)) { ++fullMoveNumber_; }
-    }
-}
 
 istream& UciPosition::readBoard(istream& is) {
     FenToBoard board;
@@ -626,15 +642,17 @@ istream& UciPosition::readBoard(istream& is) {
         return io::fail_rewind(is);
     }
 
-    auto beforeColor = is.tellg();
-    is >> colorToMove_;
-    if (!is) { return is; }
+    auto before = is.tellg();
+    auto parsed = io::read<Color>(is);
+    if (!parsed) { return is; }
+    auto colorToMove = *parsed;
 
     Position pos;
-    if (!board.dropPieces(pos, colorToMove_)) { return io::fail_pos(is, beforeColor); }
-    if (!pos.afterDrop()) { return io::fail_pos(is, beforeColor); }
+    if (!board.dropPieces(pos, colorToMove)) { return io::fail_pos(is, before); }
+    if (!pos.afterDrop()) { return io::fail_pos(is, before); }
 
     static_cast<Position&>(*this) = pos;
+    colorToMove_ = colorToMove;
     return is;
 }
 
@@ -642,23 +660,20 @@ istream& UciPosition::readCastling(istream& is) {
     is >> std::ws;
     if (is.peek() == '-') { return is.ignore(); }
 
-    for (io::char_type c{}; is.get(c) && !std::isblank(c); ) {
-        if (std::isalpha(c)) {
-            Side side{ sideOf(std::isupper(c) ? White : Black) };
-            c = static_cast<io::char_type>(std::tolower(c));
-
-            CastlingSide castlingSide;
-            if (castlingSide.from_char(c)) {
-                if (positionSide(side).setValidCastling(castlingSide)) { continue; }
-            }
-            else {
-                File file;
-                if (file.from_char(c)) {
-                    if (positionSide(side).setValidCastling(file)) { continue; }
-                }
-            }
+    while (is && !is.eof() && !io::isspace(is.peek())) {
+        if (auto parsed = io::read_colored<CastlingSide>(is)) {
+            auto [castlingSide, color] = *parsed;
+            if (positionSide(sideOf(color)).setValidCastling(castlingSide)) { continue; }
+            return io::fail_char(is);
         }
-        return io::fail_char(is);
+        is.clear();
+
+        if (auto parsed = io::read_colored<File>(is)) {
+            auto [file, color] = *parsed;
+            if (positionSide(sideOf(color)).setValidCastling(file)) { continue; }
+            return io::fail_char(is);
+        }
+        return is;
     }
     return is;
 }
@@ -666,12 +681,12 @@ istream& UciPosition::readCastling(istream& is) {
 istream& UciPosition::readEnPassant(istream& is) {
     is >> std::ws;
     if (is.peek() == '-') { return is.ignore(); }
-    auto beforeSquare = is.tellg();
+    auto before = is.tellg();
 
-    Square ep;
-    if (is >> ep) {
+    if (auto parsed = io::read<Square>(is)) {
+        auto ep = *parsed;
         if (!ep.isOn(colorToMove_.is(White) ? Rank6 : Rank3) || !setEnPassant(ep.file())) {
-            return io::fail_pos(is, beforeSquare);
+            return io::fail_pos(is, before);
         }
     }
     return is;
@@ -693,6 +708,80 @@ void UciPosition::readFen(istream& is) {
 
     setZobrist();
     generateMoves();
+}
+
+std::optional<std::pair<Square, Square>> UciPosition::readMove(istream& is) const {
+    auto before = is.tellg();
+
+    auto parsed = io::read<Square>(is);
+    if (!parsed) { io::fail_pos(is, before); return std::nullopt; }
+    Square from{ colorToMove_.is(White) ? *parsed : ~*parsed };
+    if (!MY.has(from)) { io::fail_pos(is, before); return std::nullopt; }
+
+    parsed = io::read<Square>(is);
+    if (!parsed) { io::fail_pos(is, before); return std::nullopt; }
+    Square to{ colorToMove_.is(White) ? *parsed : ~*parsed };
+
+    // convert special moves (castling, promotion, ep) to the internal move format
+    if (MY.isPawn(from)) {
+        if (from.isOn(Rank7)) {
+            auto promoted = io::read<Officer>(is);
+            if (!promoted || !io::is_token_end(is)) { io::fail_pos(is, before); return std::nullopt; }
+            to = {to.file(), ::rankOf(*promoted)};
+            return std::pair{from, to};
+        }
+
+        if (!io::is_token_end(is)) { io::fail_pos(is, before); return std::nullopt; }
+
+        if (from.isOn(Rank5) && OP.enPassantPawns() && OP.sqEnPassant().file().is(to.file())) {
+            to = {to.file(), Rank5};
+        }
+
+        return std::pair{from, to};
+    }
+
+    if (!io::is_token_end(is)) { io::fail_pos(is, before); return std::nullopt; }
+
+    if (MY.isKing(from)) {
+        if (MY.has(to)) { // Chess960 castling encoding
+            if (!MY.isCastling(to)) { io::fail_pos(is, before); return std::nullopt; }
+            return std::pair{to, from};
+        }
+        if (from.is(E1) && to.is(G1)) {
+            if (!MY.has(H1) || !MY.isCastling(H1)) { io::fail_pos(is, before); return std::nullopt; }
+            return std::pair{H1, E1};
+        }
+        if (from.is(E1) && to.is(C1)) {
+            if (!MY.has(A1) || !MY.isCastling(A1)) { io::fail_pos(is, before); return std::nullopt; }
+            return std::pair{A1, E1};
+        }
+    }
+
+    return std::pair{from, to};
+}
+
+void UciPosition::playMoves(istream& is, Repetitions& repetitions) {
+    while (is >> std::ws && !is.eof()) {
+        auto before = is.tellg();
+
+        auto move = readMove(is);
+        if (!move) { return; }
+        auto [from, to] = *move;
+
+        if (!isPossibleMove(from, to)) {
+            io::fail_pos(is, before);
+            return;
+        }
+
+        Position::makeMove(from, to);
+        generateMoves();
+        colorToMove_ = ~colorToMove_;
+
+        if (rule50() == 0_ply) { repetitions = {}; }
+        repetitions.push(colorToMove_, z());
+
+        if (colorToMove_.is(White)) { ++fullMoveNumber_; }
+    }
 }
 
 // fast exit: return the first legal move found
@@ -1134,7 +1223,7 @@ void Uci::setHash() {
     inputLine >> unit;
     inputLine.clear();
 
-    switch (std::tolower(unit)) {
+    switch (io::tolower(unit)) {
         case 't':
             quantity *= 1024;
             /* fallthrough */
