@@ -7,6 +7,8 @@
 #include "bitops.hpp"
 #include "io.hpp"
 
+using MovesNumber = u8_t; // number of (legal) moves in the position
+
 // continue or stop search
 enum class ReturnStatus {
     Continue, // continue search normally

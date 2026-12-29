@@ -298,7 +298,7 @@ ReturnStatus NodePerft::visitMove(Square from, Square to) {
             RETURN_IF_STOP (the_uci.limits.countNode());
             makeMovePerft(parent, from, to);
             generateMoves();
-            perft = movesTotal();
+            perft = movesLeft();
             break;
 
         default: {

@@ -211,28 +211,20 @@ ReturnStatus Node::search() {
 
     if (!isRoot()) {
         if (inCheck()) {
-            if (movesTotal() == 0) {
+            auto movesTotal = movesLeft();
+            if (movesTotal == 0) {
                 // checkmate
                 score = MatedLoss;
                 bound = ExactBound;
                 assert (!currentMove);
                 return ReturnStatus::Continue;
-            } else if (depth <= 3_ply && movesTotal() == 1) {
+            } else if (depth <= 3_ply && movesTotal == 1) {
                 // single reply extension
                 depth += 1_ply;
             }
 
             // check extension
             depth += 1_ply;
-        } else {
-            if (movesTotal() == 0) {
-                // stalemate
-                assert (!inCheck());
-                score = DrawScore;
-                bound = ExactBound;
-                assert (!currentMove);
-                return ReturnStatus::Continue;
-            }
         }
 
         if (isRepetition() || rule50().isDraw() || isDrawMaterial()) {
@@ -499,6 +491,15 @@ ReturnStatus Node::search() {
     } while (false);
 
     if (movesMade() == 0) {
+        if (movesLeft() == 0) {
+            // stalemate
+            assert (!inCheck());
+            score = DrawScore;
+            bound = ExactBound;
+            assert (!currentMove);
+            return ReturnStatus::Continue;
+        }
+
         // not stalemate, all moves pruned
         assert (!inCheck());
         if (score.isNone()) { score = alpha; } // !score.none() if null move happened (null move not counted in movesMade())

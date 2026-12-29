@@ -711,6 +711,7 @@ void UciPosition::readFen(istream& is) {
 
     setZobrist();
     generateMoves();
+    movesTotal_ = movesLeft();
 }
 
 std::optional<std::pair<Square, Square>> UciPosition::readMove(istream& is) const {
@@ -768,13 +769,10 @@ void UciPosition::playMoves(istream& is, Repetitions& repetitions) {
         auto before = is.tellg();
 
         auto move = readMove(is);
-        if (!move) { return; }
+        if (!move) { break; }
         auto [from, to] = *move;
 
-        if (!isPossibleMove(from, to)) {
-            io::fail_pos(is, before);
-            return;
-        }
+        if (!isPossibleMove(from, to)) { io::fail_pos(is, before); break; }
 
         Position::makeMove(from, to);
         generateMoves();
@@ -785,6 +783,7 @@ void UciPosition::playMoves(istream& is, Repetitions& repetitions) {
 
         if (colorToMove_.is(White)) { ++fullMoveNumber_; }
     }
+    movesTotal_ = movesLeft();
 }
 
 // fast exit: return the first legal move found

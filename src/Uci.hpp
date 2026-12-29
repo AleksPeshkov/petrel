@@ -13,6 +13,7 @@
 class UciPosition : public PositionMoves {
     Color colorToMove_{White}; //root position side to move color
     int fullMoveNumber_{1}; // number of played full moves from the beginning of the game
+    MovesNumber movesTotal_; // number of possible moves from this position
 
     istream& readBoard(istream&);
     istream& readCastling(istream&);
@@ -28,6 +29,7 @@ public:
     constexpr Side sideOf(Color color) const { return colorToMove_.is(color) ? My : Op; }
     constexpr Color colorToMove(Ply ply = {}) const { return colorToMove_.ply(ply); }
     constexpr auto fullMoveNumber(Ply ply = {}) const { return fullMoveNumber_ + (+ply + +colorToMove_) / 2; }
+    constexpr auto movesTotal() const { return movesTotal_; }
 };
 
 /// Handling input and output of UCI (Universal Chess Interface)
