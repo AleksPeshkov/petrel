@@ -1,3 +1,4 @@
+#include "io.hpp"
 #include "nnue.hpp"
 
 #define INCBIN_PREFIX

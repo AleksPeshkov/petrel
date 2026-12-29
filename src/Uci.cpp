@@ -188,6 +188,37 @@ std::optional<Square> read(istream& is) {
 }
 } // namespace io
 
+template <io::CharIndex Index>
+ostream& operator << (ostream& os, Index index) { return os << io::to_char(index); }
+ostream& operator << (ostream& os, Ply ply) { return os << +ply; }
+ostream& operator << (ostream& os, Rule50 rule50) { return os << +rule50.v_; }
+ostream& operator << (ostream& os, Square sq) { return os << sq.file() << sq.rank(); }
+
+ostream& operator << (ostream& os, Score score) {
+    assert (score.isOk());
+    if (score.isNone()) { return os; }
+
+    os << " score ";
+
+    auto v = score.v_;
+    if (v < MinEval) {
+        return os << "mate " << MatedLoss - v; // v is negative: MatedLoss -> 0, MatedIn(k) -> -k
+    }
+    if (MaxEval < v) {
+        if (v == PlusInfinity) { return os << "+inf"; }
+        return os << "mate " << MateIn1 - v + 1; // v is positive: MateIn1 -> 1, MateIn(k) -> +k
+    }
+
+    return os << "cp " << static_cast<signed>(v);
+}
+
+ostream& operator << (ostream& os, PiMask mask) {
+    auto flags{ os.flags() };
+    os << std::hex << PieceSet{mask}.v();
+    os.flags(flags);
+    return os;
+}
+
 namespace { // anonymous namespace
 
 istream& operator >> (istream& is, Ply& ply) {
@@ -376,11 +407,6 @@ bool FenToBoard::dropPieces(Position& position, Color colorToMove_) {
     position = pos;
     return true;
 }
-
-template <io::CharIndex Index>
-ostream& operator << (ostream& os, Index index) { return os << io::to_char(index); }
-
-ostream& operator << (ostream& os, Square sq) { return os << sq.file() << sq.rank(); }
 
 /*
 ostream& operator << (ostream& os, Z z) {

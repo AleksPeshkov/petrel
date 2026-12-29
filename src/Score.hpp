@@ -149,23 +149,7 @@ public:
         return score;
     }
 
-    friend ostream& operator << (ostream& os, Score score) {
-        assert (score.isOk());
-        if (score.isNone()) { return os; }
-
-        os << " score ";
-
-        auto v = score.v_;
-        if (v < MinEval) {
-            return os << "mate " << MatedLoss - v; // v is negative: MatedLoss -> 0, MatedIn(k) -> -k
-        }
-        if (MaxEval < v) {
-            if (v == PlusInfinity) { return os << "+inf"; }
-            return os << "mate " << MateIn1 - v + 1; // v is positive: MateIn1 -> 1, MateIn(k) -> +k
-        }
-
-        return os << "cp " << static_cast<signed>(v);
-    }
+    friend ostream& operator << (ostream& os, Score score);
 };
 
 enum bound_enum : u8_t {

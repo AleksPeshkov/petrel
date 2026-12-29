@@ -169,12 +169,7 @@ public:
     constexpr auto begin() const { return PieceSet{*this}.begin(); }
     static constexpr auto end() { return PieceSet::end(); }
 
-    friend ostream& operator << (ostream& os, PiMask mask) {
-        auto flags{ os.flags() };
-        os << std::hex << PieceSet{mask}.v();
-        os.flags(flags);
-        return os;
-    }
+    friend ostream& operator << (ostream& os, PiMask mask);
 };
 
 class PiSquare {

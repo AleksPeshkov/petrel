@@ -1,9 +1,20 @@
 #ifndef COMMON_HPP
 #define COMMON_HPP
 
+#include <iosfwd>
 #include <string_view>
 
 #define COLD __attribute__((cold))
+
+namespace io {
+    using std::ostream;
+    using std::istream;
+
+    COLD void error(std::string_view, std::string_view = {});
+}
+
+using io::ostream;
+using io::istream;
 
 #ifdef assert
 #undef assert

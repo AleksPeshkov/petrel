@@ -10,8 +10,6 @@
 #include "common.hpp"
 
 namespace io {
-    using std::ostream;
-    using std::istream;
     using std::cerr;
 
     using char_type = ostream::char_type;
@@ -31,7 +29,6 @@ namespace io {
 // defined in Uci.cpp
     bool consume(istream&, czstring);
     ostream& app_version(ostream&);
-    COLD void error(std::string_view, std::string_view = {});
 
     class spanbuf : public std::streambuf {
     public:
@@ -103,8 +100,5 @@ namespace io {
     };
 
 }
-
-using io::ostream;
-using io::istream;
 
 #endif

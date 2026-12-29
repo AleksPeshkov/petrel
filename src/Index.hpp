@@ -2,10 +2,8 @@
 #define INDEX_HPP
 
 #include <algorithm>
-#include <cstring>
 #include <ranges>
 #include "bitops.hpp"
-#include "io.hpp"
 
 using MovesNumber = u8_t; // number of (legal) moves in the position
 
@@ -133,7 +131,7 @@ struct Ply : Index<Ply, 64, u8_t> {
     friend constexpr Ply operator + (Ply a, Ply b) { return Ply{a} += b; }
     friend constexpr Ply operator - (Ply a, Ply b) { return Ply{a} -= b; }
 
-    friend ostream& operator << (ostream& os, Ply ply) { return os << +ply.v_; }
+    friend ostream& operator << (ostream& os, Ply ply);
 };
 constexpr Ply operator""_ply(unsigned long long n) { return Ply{static_cast<Ply::_t>(n)}; }
 
@@ -152,7 +150,7 @@ public:
     friend constexpr bool operator == (Rule50 rule50, Ply ply) { return rule50.v_ == +ply; }
     friend constexpr auto operator <=> (Rule50 rule50, Ply ply) { return rule50.v_ <=> +ply; }
 
-    friend ostream& operator << (ostream& os, Rule50 rule50) { return os << +rule50.v_; }
+    friend ostream& operator << (ostream& os, Rule50 rule50);
 };
 
 enum side_to_move_enum {
@@ -237,6 +235,8 @@ public:
     constexpr Bb bbDiagonal() const; // BitBoard of the diagonal of the square (excluding the square itself)
     constexpr Bb bbAntidiag() const; // BitBoard of the antidiagonal of the square (excluding the square itself)
     constexpr Bb bb(Direction) const; // BitBoard of the direction of the square (excluding the square itself)
+
+    friend ostream& operator << (ostream& os, Square sq);
 };
 
 enum color_enum { White, Black };

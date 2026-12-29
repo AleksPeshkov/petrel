@@ -2,6 +2,7 @@
 #define TT_HPP
 
 #include <atomic>
+#include <cstring>
 #include "Index.hpp"
 #include "System.hpp"
 

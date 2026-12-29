@@ -1,5 +1,4 @@
 #include <csignal>
-#include "io.hpp"
 #include "Uci.hpp"
 
 using io::cerr;
