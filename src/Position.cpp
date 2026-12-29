@@ -86,7 +86,7 @@ Bb Position::bbPassedPawns() const {
 
 template <Side::_t My>
 Zobrist Position::generateZobrist() const {
-    Zobrist z{};
+    Zobrist z;
 
     for (Pi pi : MY.any()) { z(MY.piece(pi), MY.sq(pi));}
     for (Pi piRook : MY.castlingRooks()) { z.castling(MY.sq(piRook)); }

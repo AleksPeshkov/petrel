@@ -41,7 +41,7 @@ class SearchLimits {
     // (0 <= quotaCounter_ && quotaCounter_ <= quotaLimit_)
     int quotaCounter_{0};
 
-    Ply maxDepth_{MaxPly}; // go depth
+    Ply maxDepth_{Ply::last()}; // go depth
 
     // set by 'stop' UCI command, read by search
     std::atomic_bool stop_{false};
@@ -59,9 +59,9 @@ class SearchLimits {
     int lowMaterialQuotaBonus_{0};
 
     time_strategy_enum timeStrategy_{ExactTime}; // ExactTime = 0, EasyMove = 3, NormalMove = 5, HardMove = 8
-    Move  lastMove_{}; // last best root move (for updating timeStrategy_)
-    Score lastScore_{}; // last best root move score (for updating timeStrategy_)
-    Ply hardMoveDepth_{0}; // iteration when HardMove triggered
+    Move  lastMove_; // last best root move (for updating timeStrategy_)
+    Score lastScore_; // last best root move score (for updating timeStrategy_)
+    Ply hardMoveDepth_; // iteration when HardMove triggered
 
 private:
     template <time_quota_enum TimeQuota>

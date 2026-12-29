@@ -61,7 +61,7 @@ ReturnStatus SearchLimits::iterationDeadlineReached() const { return reachedTime
 ReturnStatus SearchLimits::updateTimeStrategy(const PrincipalVariation& pv) {
     if (timeStrategy_ == ExactTime) { return ReturnStatus::Continue; }
 
-    auto bestMove = pv.move(0_ply);
+    auto bestMove = pv.move();
     auto score = pv.score();
     auto depth = pv.depth();
 
@@ -194,7 +194,7 @@ ReturnStatus Node::negamax(Ply R) {
 }
 
 ReturnStatus Node::search() {
-    baseR = depth / 8;
+    baseR = Ply{+depth / 8};
     eval  = {};
     cEval = {};
     score = {};
@@ -213,11 +213,11 @@ ReturnStatus Node::search() {
                 return ReturnStatus::Continue;
             } else if (depth <= 3_ply && movesTotal() == 1) {
                 // single reply extension
-                depth = depth + 1_ply;
+                depth += 1_ply;
             }
 
             // check extension
-            depth = depth + 1_ply;
+            depth += 1_ply;
         } else {
             if (movesTotal() == 0) {
                 // stalemate
@@ -317,7 +317,7 @@ ReturnStatus Node::search() {
     assert ((inCheck() && eval.isNone()) || (!inCheck() && eval.isEval()));
     assert (!bestMove || isPossibleMove(bestMove));
 
-    if (ply == MaxPly) {
+    if (ply == Ply::last()) {
         // no room to search deeper
         score = inCheck() ? Score{DrawScore} : cEval;
         bound = beta <= score ? FailHigh : alpha < score ? ExactBound : FailLow;
@@ -330,8 +330,7 @@ ReturnStatus Node::search() {
     // prepare empty child node to make moves into
     child().clearNode();
 
-    if (depth <= 0_ply && !inCheck()) {
-        assert (depth == 0_ply);
+    if (depth.isNone() && !inCheck()) {
         return quiescence();
     }
 
@@ -454,7 +453,7 @@ ReturnStatus Node::search() {
 
         if (depth <= 1_ply && !inCheck() && movesMade() >= 3) { break; }
 
-        if (depth >= 6_ply && movesMade() >= 5) { baseR = baseR + 1_ply; } // LMR
+        if (depth >= 6_ply && movesMade() >= 5) { baseR += 1_ply; } // LMR
 
         // safe officers moves
         while (safePieces) {
@@ -516,7 +515,7 @@ ReturnStatus Node::search() {
         assert (!bestMove);
         assert (!currentMove);
         assert (!inCheck());
-        if (score.isNone()) { score = alpha; } // score.isAny() if null move have made
+        if (score.isNone()) { score = alpha; } // score.hasAny() if null move have made
         return ReturnStatus::Continue;
     }
 
@@ -527,7 +526,7 @@ ReturnStatus Node::search() {
     } else {
         assert (bound.is(FailLow));
         assert (!bestMove || isPseudoLegal(bestMove));
-        assert (depth > 0_ply);
+        assert (depth.hasAny());
         assert (score.isOk(ply));
         saveNode();
     }
@@ -667,8 +666,8 @@ ReturnStatus Node::searchNullMove() {
     currentMove = {};
     child().childNullMove();
 
-    Ply R{(beta <= cEval - 400_cp)};
-    return negamax(4_ply + (depth-2_ply)/4 + R);
+    Ply R{ beta <= cEval-400_cp }; // convert true to 1_ply
+    return negamax(4_ply + Ply{ +(depth-2_ply) / 4 } + R);
 }
 
 void Node::childNullMove() {
@@ -823,7 +822,7 @@ bool Node::isRepetition() const {
             assert (next);
             if (next->z() == z) { return true; }
         }
-        assert (next->ply > 0_ply);
+        assert (next->ply.hasAny());
     }
 
     // game history repetitions

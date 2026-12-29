@@ -27,8 +27,8 @@ public:
     Move firstRootMove() const;
 
     constexpr Side sideOf(Color color) const { return colorToMove_.is(color) ? My : Op; }
-    constexpr Color colorToMove(Ply ply = 0_ply) const { return colorToMove_.ply(ply); }
-    constexpr auto fullMoveNumber(Ply ply = 0_ply) const { return fullMoveNumber_ + (+ply + +colorToMove_) / 2; }
+    constexpr Color colorToMove(Ply ply = {}) const { return colorToMove_.ply(ply); }
+    constexpr auto fullMoveNumber(Ply ply = {}) const { return fullMoveNumber_ + (+ply + +colorToMove_) / 2; }
 };
 
 struct UciLimits {
@@ -41,7 +41,7 @@ struct UciLimits {
 
     node_count_t nodes{NodeCountMax}; // go nodes
     int movestogo{0}; // go movestogo
-    Ply depth{MaxPly}; // go depth
+    Ply depth{Ply::last()}; // go depth
 
     bool ponder{false}; // go ponder
     bool infinite{false}; // go infinite
@@ -157,8 +157,8 @@ public:
     COLD void error(std::string_view prefix, std::string_view suffix = {}) const; // output to cerr and log file
 
     constexpr ChessVariant chessVariant() const { return chessVariant_; }
-    constexpr Color colorToMove(Ply ply = 0_ply) const { return position_.colorToMove(ply); }
-    constexpr auto fullMoveNumber(Ply ply = 0_ply) const { return position_.fullMoveNumber(ply); }
+    constexpr Color colorToMove(Ply ply = {}) const { return position_.colorToMove(ply); }
+    constexpr auto fullMoveNumber(Ply ply = {}) const { return position_.fullMoveNumber(ply); }
     constexpr const auto& rootMoves() const { return position_.moves(); }
 
     void info_pv() const;
@@ -166,8 +166,8 @@ public:
     void info_perft_currmove(int moveCount, Move currentMove, node_count_t) const;
     void savePv(); // update TT with latest PV (in case it have been overwritten)
 
-    void move(ostream&, Move, Ply = 0_ply) const;
-    void fen(ostream&, const Position&, Ply = 0_ply) const;
+    void move(ostream&, Move, Ply = {}) const;
+    void fen(ostream&, const Position&, Ply = {}) const;
 };
 
 extern Uci The_uci;

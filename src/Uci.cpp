@@ -188,10 +188,12 @@ std::optional<Square> read(istream& is) {
 namespace { // anonymous namespace
 
 istream& operator >> (istream& is, Ply& ply) {
-    Ply::_t n{};
     auto before = is.tellg();
+
+    int n{};
     is >> n;
     if (!is || !Ply::isOk(n)) { return io::fail_pos(is, before); }
+
     ply = Ply{n};
     return is;
 }
@@ -199,7 +201,7 @@ istream& operator >> (istream& is, Ply& ply) {
 istream& operator >> (istream& is, Rule50& rule50) {
     auto before = is.tellg();
 
-    Rule50::_t n{};
+    int n{};
     is >> n;
     if (!is || !Rule50::isOk(n)) { return io::fail_pos(is, before); }
 
@@ -1016,7 +1018,7 @@ ostream& Uci::info_pv(ostream& os) const {
         ob << " (ply=" << ply << ", depth=" << depth
             << ", score=" << score << ", alpha=" << alpha << ", beta=" << beta << ")\n";
         ob << "current line: ";
-        for (Ply p{0}; p <= this->ply; ++p) { The_uci.move(ob, this->ancestor(this->ply - p).currentMove, p); }
+        for (Ply p; p <= this->ply; ++p) { The_uci.move(ob, this->ancestor(this->ply - p).currentMove, p); }
 
         std::string message{ ob.view() };
         ob.clear();
@@ -1323,7 +1325,7 @@ void Uci::savePv() {
     // clone position
     PositionMoves pos{position_};
 
-    Ply   ply   = 0_ply;
+    Ply   ply   = {};
     Ply   depth = pv.depth();
     Score score = pv.score();
     auto* pvMoves = pv.moves();
@@ -1341,8 +1343,8 @@ void Uci::savePv() {
 
         pos.makeMove(move.from(), move.to());
         score = -score;
-        depth = depth - 1_ply;
-        ply = ply + 1_ply;
+        depth -= 1_ply;
+        ply += 1_ply;
     }
 }
 
@@ -1367,7 +1369,7 @@ void Uci::go() {
             return;
         } else if (limits.setLimits(go_, position_)) {
             auto started = mainSearchThread.start([this] {
-                searchStack[0_ply].searchRoot(position_);
+                searchStack[{}].searchRoot(position_);
                 info_bestmove();
             });
             if (!started) { break; }
@@ -1381,7 +1383,7 @@ void Uci::go() {
     // error: search not started, report some bestmove without any search
     {
         Output ob;
-        ob << "bestmove"; move(ob, pv.move(0_ply));
+        ob << "bestmove"; move(ob, pv.move());
     }
 
     std::string bestmove; // empty
@@ -1400,7 +1402,7 @@ void UciLimits::readGo(istream& is) {
     movetime = {0ms};
     nodes = NodeCountMax;
     movestogo = 0;
-    depth = MaxPly;
+    depth = Ply::last();
     ponder = false;
     infinite = false;
 
@@ -1504,7 +1506,7 @@ void Uci::info_bestmove() {
         if (delayed) { ob.flush(); } else { ob << '\n'; }
     }
 
-    ob << "bestmove"; move(ob, pv.move(0_ply));
+    ob << "bestmove"; move(ob, pv.move());
     if (go_.canPonder && pv.move(1_ply)) {
         ob << " ponder"; move(ob, pv.move(1_ply), 1_ply);
     }
@@ -1622,7 +1624,7 @@ void Uci::bench(std::string_view goLimits) {
         newSearch();
         if (limits.setLimits(go_, position_)) {
             auto searchStart = lastInfoTime_;
-            searchStack[0_ply].searchRoot(position_);
+            searchStack[{}].searchRoot(position_);
 
             benchTime += ::elapsedSince(searchStart);
             benchNodes += limits.getNodes();

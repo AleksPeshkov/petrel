@@ -83,7 +83,6 @@ public:
     static constexpr int size() { static_assert (Size >= 1); return Size; }
     static constexpr int bit_width() { return std::bit_width(size() - 1u); }
     static constexpr _t mask() { return static_cast<_t>(::mask<unsigned>(bit_width())); }
-    static constexpr _t last() { return static_cast<_t>(size() - 1); }
 
     static constexpr bool isOk(int n) { return 0 <= n && n < size(); }
     constexpr bool isOk() const { return isOk(v_); }
@@ -114,24 +113,31 @@ public:
 };
 
 // search tree distance in halfmoves
-struct Ply : Index<Ply, 64> {
-    static_assert(last() >= 2);
-    constexpr explicit Ply(_t n) : Index{std::clamp(n, 0, last())} {  assertOk(); }
-    friend constexpr Ply operator""_ply(unsigned long long);
-    friend constexpr Ply operator + (Ply a, Ply b) { return Ply{a.v_ + b.v_}; }
-    friend constexpr Ply operator - (Ply a, Ply b) { return Ply{a.v_ - b.v_}; }
-    friend constexpr Ply operator * (Ply a, int n) { return Ply{a.v_ * n}; }
-    friend constexpr Ply operator / (Ply a, int n) { return Ply{a.v_ / n}; }
+struct Ply : Index<Ply, 64, u8_t> {
+    static constexpr Ply last() { return Ply{ size() - 1 }; } // Ply is limited to [0 .. Ply::last()
+    /*static_assert(last() >= 2);*/
 
-    friend ostream& operator << (ostream& os, Ply ply) { return os << ply.v_; }
+    constexpr Ply() : Index{0} {}
+    constexpr explicit Ply(int n) : Index{static_cast<_t>(n)} {  assertOk(); }
+    friend constexpr Ply operator""_ply(unsigned long long);
+
+    constexpr bool isNone() const { return v_ == 0; }
+    constexpr bool hasAny() const { return !isNone(); }
+
+    constexpr Ply& operator += (Ply b) { v_ = std::min(+v_ + +b.v_, +last()); return *this; }
+    constexpr Ply& operator -= (Ply b) { v_ = std::max(+v_ - +b.v_, 0); return *this; }
+
+    friend constexpr Ply operator + (Ply a, Ply b) { return Ply{a} += b; }
+    friend constexpr Ply operator - (Ply a, Ply b) { return Ply{a} -= b; }
+
+    friend ostream& operator << (ostream& os, Ply ply) { return os << +ply.v_; }
 };
-constexpr Ply MaxPly{Ply::last()}; // Ply is limited to [0 .. MaxPly]
 constexpr Ply operator""_ply(unsigned long long n) { return Ply{static_cast<Ply::_t>(n)}; }
 
 // number of halfmoves without capture or pawn move
 class Rule50 {
 public:
-    using _t = int;
+    using _t = u8_t;
     _t v_;
     static constexpr int Draw = 100;
     static constexpr bool isOk(int n) { return 0 <= n && n <= Draw; }
@@ -143,8 +149,7 @@ public:
     friend constexpr bool operator == (Rule50 rule50, Ply ply) { return rule50.v_ == +ply; }
     friend constexpr auto operator <=> (Rule50 rule50, Ply ply) { return rule50.v_ <=> +ply; }
 
-    friend ostream& operator << (ostream& os, Rule50 rule50) { return os << rule50.v_; }
-
+    friend ostream& operator << (ostream& os, Rule50 rule50) { return os << +rule50.v_; }
 };
 
 enum side_to_move_enum {
