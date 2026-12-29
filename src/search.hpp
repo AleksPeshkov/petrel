@@ -73,6 +73,7 @@ protected:
     constexpr Color colorToMove() const; // current node side to move color
     bool isDrawMaterial() const;
     bool isRepetition() const;
+    Square checkFrom() const;
 
 #ifndef NDEBUG
     // defined in Uci.cpp

@@ -363,7 +363,7 @@ ReturnStatus Node::search() {
     if (inCheck()) {
         if (hasParent()) { //TODO: use game history move when root in check
             RETURN_CUTOFF (searchIfPossible(
-                the_uci.checkMoves.get(colorToMove(), _(My).sqKing(), parent().currentMove)
+                the_uci.checkMoves.get(colorToMove(), _(My).sqKing(), checkFrom())
             ));
         }
     } else {
@@ -729,7 +729,7 @@ void Node::saveHistory() {
     if (inCheck()) {
         if (hasParent()) {
             assert (parent().currentMove);
-            the_uci.checkMoves.set(colorToMove(), _(My).sqKing(), parent().currentMove, bestMove);
+            the_uci.checkMoves.set(colorToMove(), _(My).sqKing(), checkFrom(), bestMove);
         }
         return;
     }
@@ -758,6 +758,31 @@ void Node::saveHistory() {
             the_uci.contMoves.set(DeepFollowup, colorToMove(), followupMove, bestMove);
         }
     }
+}
+
+Square Node::checkFrom() const {
+    assert (inCheck()); assert (hasParent());
+    if (_(Op).checkers().isSingleton()) { return ~_(Op).sq( _(Op).checkers().pi() ); }
+
+    // double check: select last moved piece (only if it actually delivers check!)
+    auto lastMove = parent().currentMove;
+    Square to{ lastMove.to() };
+    if (lastMove.isSpecial()) {
+        // any pawn capture or any promotion move can double check
+        assert (parent()._(My).isPawn(lastMove.from()));
+        // common pawn capture or en passant capture or promotion
+        to = Square{ to.file(), lastMove.from().forward().rank() };
+
+        if (lastMove.from().isOn(Rank5) && lastMove.to().isOn(Rank5)) [[unlikely]] {
+            assert (_(Op).has(to));
+            if (!_(Op).checkers().has(_(Op).pi(to))) [[unlikely]] {
+                // en passant can create a double discovered check with two stationary sliders
+                return ~_(Op).sq( _(Op).checkers().mostValuable().first() );
+            }
+        }
+    }
+    assert (_(Op).has(to) && _(Op).checkers().has(_(Op).pi(to)));
+    return ~to;
 }
 
 constexpr Color Node::colorToMove() const { return the_uci.colorToMove(ply); }

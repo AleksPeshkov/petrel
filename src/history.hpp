@@ -123,14 +123,13 @@ class CACHE_ALIGN CheckMoves {
     _t v_;
 
 public:
-    constexpr Move get(Color color, Square sqKing, Move checkMove) const {
-        assert (checkMove);
-        return v_[color][sqKing][checkMove.to()];
+    constexpr Move get(Color color, Square sqKing, Square checkFrom) const {
+        return v_[color][sqKing][checkFrom];
     }
 
-    constexpr void set(Color color, Square sqKing, Move checkMove, Move bestMove) {
-        assert (checkMove); assert (bestMove);
-        v_[color][sqKing][checkMove.to()] = bestMove;
+    constexpr void set(Color color, Square sqKing, Square checkFrom, Move bestMove) {
+        assert (bestMove);
+        v_[color][sqKing][checkFrom] = bestMove;
     }
 };
 
