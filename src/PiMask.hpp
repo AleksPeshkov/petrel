@@ -239,14 +239,15 @@ class PiType {
         Knights = ::singleton<u8_t>(Knight),
         Pawns   = ::singleton<u8_t>(Pawn),
         Kings   = ::singleton<u8_t>(King),
-        Sliders  = Queens | Rooks | Bishops,
-        Leapers  = Pawns | Knights | Kings,
-        All      = Sliders | Leapers,
-        Officers = Sliders | Knights,
-        NonP     = All ^ Pawns,
-        NonK     = All ^ Kings,
-        NonQK    = All ^ Kings ^ Queens,
-        PNB      = Pawns | Knights | Bishops,
+        NB      = Knights | Bishops,
+        BRQ     = Bishops | Rooks | Queens,
+        PNK     = Pawns | Knights | Kings,
+        PNB     = Pawns | NB,
+        PNBR    = PNB | Rooks,
+        NBRQ    = Knights | BRQ,
+        PNBRQ   = Pawns | NBRQ,
+        NBRQK   = NBRQ | Kings,
+        All     = PNBRQ | Kings,
     };
 
     using _t = piece_type_bit_enum;
@@ -283,26 +284,26 @@ public:
     constexpr bool has(Pi pi) const { return type[pi] != None; }
     constexpr bool isPawn(Pi pi) const { return is(pi, Pawn); }
     constexpr bool isRook(Pi pi) const { return is(pi, Rook); }
-    constexpr bool isSlider(Pi pi) const { assertOk(pi); return has(pi, Sliders); }
+    constexpr bool isSlider(Pi pi) const { assertOk(pi); return has(pi, BRQ); } // B, R, Q
     constexpr Piece piece(Pi pi) const { assertOk(pi); return static_cast<Piece::_t>( ::lsb(static_cast<unsigned>(type[pi])) ); }
 
     constexpr PiMask any() const { return PiMask::any(u8x16); }
     constexpr PiMask any(NonKingPiece nonKing) const { return any(element(nonKing)); }
 
-    constexpr PiMask sliders() const { return any(Sliders); } // Q, R, B
-    constexpr PiMask leapers() const { return any(Leapers); } // K, P, N
-    constexpr PiMask officers() const { return any(Officers); } // Q, R, B, N
-    constexpr PiMask nonKing() const { return any(NonK); } // Q, R, B, K, P
+    constexpr PiMask sliders() const { return any(BRQ); } // B, R, Q
+    constexpr PiMask leapers() const { return any(PNK); } // P, N, K
+    constexpr PiMask officers() const { return any(NBRQ); } // N, B, R, Q
+    constexpr PiMask nonKing() const { return any(PNBRQ); } // P, N, B, R, Q
 
     // less valuable pieces than given piece type
     constexpr PiMask lessValue(Piece piece) const {
         constexpr array<_t, Piece> LessValue = {
-            NonQK, // Queen
+            PNBR,  // Queen
             PNB,   // Rook
             Pawns, // Bishop
             Pawns, // Knight
             None,  // Pawn
-            NonK,  // King
+            PNBRQ, // King
         };
         return any(LessValue[piece]);
     }
@@ -310,8 +311,8 @@ public:
     // less or equal value pieces than given piece type
     constexpr PiMask lessOrEqualValue(Piece piece) const {
         constexpr array<_t, Piece> LessOrEqualValue = {
-            NonK,  // Queen
-            NonQK, // Rook
+            PNBRQ, // Queen
+            PNBR,  // Rook
             PNB,   // Bishop
             PNB,   // Knight
             Pawns, // Pawn
