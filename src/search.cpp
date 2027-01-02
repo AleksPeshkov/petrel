@@ -201,6 +201,7 @@ ReturnStatus Node::negamax(Ply R) {
 }
 
 ReturnStatus Node::search() {
+    deepNode = {depth > ply ? DeepNode : ShallowNode};
     baseR = Ply{+depth / 8};
     staticEval  = {};
     eval = {};
@@ -369,25 +370,23 @@ ReturnStatus Node::search() {
     } else {
         RETURN_CUTOFF (searchIfPossible(killers[0]));
 
-        bool isDeep{ depth > ply };
-
         auto counterMove = hasParent() ? parent().currentMove : Move{}; //TODO: use game history move
         if (counterMove) {
-            RETURN_CUTOFF (contMove(isDeep ? DeepCounter : Counter, counterMove)); // ply-1
+            RETURN_CUTOFF (historyMove<Counter>(counterMove, deepNode)); // ply-1
         }
 
         auto followupMove = hasAncestor(2_ply) ? ancestor(2_ply).currentMove : Move{}; //TODO: use game history move
         if (followupMove) {
-            RETURN_CUTOFF (contMove(isDeep ? DeepFollowup : Followup, followupMove)); // ply-2
+            RETURN_CUTOFF (historyMove<Followup>(followupMove, deepNode)); // ply-2
         }
 
         RETURN_CUTOFF (searchIfPossible(killers[1]));
 
         if (counterMove) {
-            RETURN_CUTOFF (contMove(isDeep ? DeepCounter : Counter, counterMove)); // ply-1
+            RETURN_CUTOFF (historyMove<Counter>(counterMove, deepNode)); // ply-1
         }
         if (followupMove) {
-            RETURN_CUTOFF (contMove(isDeep ? DeepFollowup : Followup, followupMove)); // ply-2
+            RETURN_CUTOFF (historyMove<Followup>(followupMove, deepNode)); // ply-2
         }
     }
 
@@ -692,9 +691,10 @@ constexpr Ply Node::finalR(Ply R) const {
 
 // counter and followup move heuristic
 //TRICK: history can be updated, so restart from the begining each time
-ReturnStatus Node::contMove(ContIndex::_t ContType, Move move) {
-    for (auto i : range<decltype(the_uci.contMoves)::Index>()) {
-        auto cMove{ the_uci.contMoves.get(ContType, i, colorToMove(), move) };
+template <ContIndex::_t ContType>
+ReturnStatus Node::historyMove(Move move, DeepNodeIndex DeepNode) {
+    for (auto i : range<decltype(the_uci.contMoves)::BucketIndex>()) {
+        auto cMove{ the_uci.contMoves.get(ContType, DeepNode, i, colorToMove(), move) };
         if (!cMove) { break; } //TRICK: insert_unique_compact() garantees no holes
         if (isPossibleMove(cMove)) {
             return searchMove(cMove);
@@ -738,14 +738,9 @@ void Node::saveHistory() {
 
     if (!hasParent()) { return; } // ply-1
 
-    bool isDeep{ depth > ply };
-
     auto counterMove = parent().currentMove;
     if (counterMove) {
-        the_uci.contMoves.set(Counter, colorToMove(), counterMove, bestMove);
-        if (isDeep) {
-            the_uci.contMoves.set(DeepCounter, colorToMove(), counterMove, bestMove);
-        }
+        the_uci.contMoves.set(Counter, deepNode, colorToMove(), counterMove, bestMove);
     }
 
     if (!hasAncestor(2_ply)) { return; } // ply-2
@@ -753,10 +748,7 @@ void Node::saveHistory() {
 
     auto followupMove = ancestor(2_ply).currentMove;
     if (followupMove) {
-        the_uci.contMoves.set(Followup, colorToMove(), followupMove, bestMove);
-        if (isDeep) {
-            the_uci.contMoves.set(DeepFollowup, colorToMove(), followupMove, bestMove);
-        }
+        the_uci.contMoves.set(Followup, deepNode, colorToMove(), followupMove, bestMove);
     }
 }
 

@@ -74,22 +74,22 @@ void expect_array_equals(const std::array<Move, Size>& arr,
 }
 
 // -----------------------------------------------------------------------------
-// ✅ Test: ContMoves basic behavior
+// ✅ Test: ContinuationMoves basic behavior
 // -----------------------------------------------------------------------------
 void test_history_moves() {
     Color color{White};
-    ContMoves<2> hm;
+    ContinuationMoves<2> hm;
 
     auto move1 = randomMove();
     auto move2 = randomMove();
     auto move3 = randomMove();
 
-    hm.set(DeepFollowup, color, move1, move2);
-    assert(hm.get(DeepFollowup, ContMoves<2>::Index{0}, color, move1) == move2);
+    hm.set(Followup, DeepNode, color, move1, move2);
+    assert(hm.get(Followup, DeepNode, ContinuationMoves<2>::BucketIndex{0}, color, move1) == move2);
 
-    hm.set(DeepFollowup, color, move1, move3);
-    assert(hm.get(DeepFollowup, ContMoves<2>::Index{0}, color, move1) == move3);
-    assert(hm.get(DeepFollowup, ContMoves<2>::Index{1}, color, move1) == move2);
+    hm.set(Followup, DeepNode, color, move1, move3);
+    assert(hm.get(Followup, DeepNode, ContinuationMoves<2>::BucketIndex{0}, color, move1) == move3);
+    assert(hm.get(Followup, DeepNode, ContinuationMoves<2>::BucketIndex{1}, color, move1) == move2);
 }
 
 // -----------------------------------------------------------------------------

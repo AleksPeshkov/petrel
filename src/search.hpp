@@ -23,6 +23,7 @@ protected:
     Move currentMove; // last move made from *this into *child
     Move bestMove; // TtMove or best move found
     mutable std::array<Move, 2> killers; // Killer heuristic
+    DeepNodeIndex deepNode{DeepNode}; // depth > ply
 
     PrincipalVariation::Index pvIndex; // start of subPV for the current ply
     TtEntry* p_ttEntry{nullptr}; // pointer to the TT entry
@@ -48,7 +49,8 @@ protected:
     [[nodiscard]] ReturnStatus goodNonCaptures(Pi, Bb, Ply R);
     [[nodiscard]] ReturnStatus goodPawnsMovesTo(Bb target, Ply R);
 
-    [[nodiscard]] ReturnStatus contMove(ContIndex::_t, Move);
+    template <ContIndex::_t>
+    [[nodiscard]] ReturnStatus historyMove(Move, DeepNodeIndex);
 
     void childNullMove();
     void childMove(Square, Square);

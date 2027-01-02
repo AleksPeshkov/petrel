@@ -78,7 +78,7 @@ public: // used by search:
 
 //TODO: per search thread
     array<Node, Ply> searchStack;
-    ContMoves<4> contMoves;
+    ContinuationMoves<4> contMoves;
     array<Move, Color, Square, Square> inCheckKillers{}; // check evasion killers
     PrincipalVariation pv;
     std::array<Move, 6> rootBestMoves;
